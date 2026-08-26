@@ -336,6 +336,19 @@ thousand rows.
 `UrlsSubmitted` and `SubmissionFailed`, both carrying the `SubmissionResult` with the host,
 the URLs, the status code and a message written to be read by a human.
 
+## Sponsors
+
+Laravel IndexNow is supported by the following sponsors. Thank you for keeping it growing:
+
+<p>
+  <a href="https://kenodo.com"><img src="art/logo-kenodo.png" width="24" alt="Kenodo"></a>&nbsp;<a href="https://kenodo.com">Kenodo</a>&nbsp;&nbsp;&nbsp;&nbsp;
+  <a href="https://andorradev.com"><img src="art/logo-andorradev.png" width="24" alt="AndorraDev"></a>&nbsp;<a href="https://andorradev.com">AndorraDev</a>
+</p>
+
+## Author
+
+Created by [Edu Lazaro](https://edulazaro.com)
+
 ## License
 
-MIT.
+Larascraper is open-sourced software licensed under the [MIT license](LICENSE.md).
