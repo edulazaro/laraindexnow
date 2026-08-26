@@ -11,8 +11,14 @@ use Illuminate\Support\Str;
 class KeyRepository
 {
     /**
+     * Create the resolver from the configured keys and hosts.
+     *
      * @param array<string, string> $keys
+     * @param string|null $fallback
+     * @param string|null $keyLocation
      * @param list<string> $hosts
+     * @param string|null $appUrl
+     * @return void
      */
     public function __construct(
         protected array $keys = [],
@@ -23,6 +29,12 @@ class KeyRepository
     ) {
     }
 
+    /**
+     * The key configured for a host, falling back to the shared one.
+     *
+     * @param string $host
+     * @return string|null
+     */
     public function forHost(string $host): ?string
     {
         $host = $this->normalize($host);
@@ -54,6 +66,12 @@ class KeyRepository
         return array_values(array_unique(array_filter($hosts)));
     }
 
+    /**
+     * Whether URLs of this host may be submitted at all.
+     *
+     * @param string $host
+     * @return bool
+     */
     public function allows(string $host): bool
     {
         return in_array($this->normalize($host), $this->allowedHosts(), true);
@@ -61,6 +79,10 @@ class KeyRepository
 
     /**
      * The absolute URL where the key file must be publicly readable.
+     *
+     * @param string $host
+     * @param string $scheme
+     * @return string|null
      */
     public function locationFor(string $host, string $scheme = 'https'): ?string
     {
@@ -79,27 +101,52 @@ class KeyRepository
 
     /**
      * Only sent to the endpoint when the file is not at the default location.
+     *
+     * @return string|null
      */
     public function explicitLocation(): ?string
     {
         return $this->keyLocation;
     }
 
+    /**
+     * The host of the configured application URL.
+     *
+     * @return string
+     */
     public function appHost(): string
     {
         return $this->normalize((string) parse_url((string) $this->appUrl, PHP_URL_HOST));
     }
 
+    /**
+     * A new random key of the given length.
+     *
+     * @param int $length
+     * @return string
+     */
     public static function generate(int $length = 32): string
     {
         return Str::lower(Str::random($length));
     }
 
+    /**
+     * Whether a key has the shape the protocol requires.
+     *
+     * @param string $key
+     * @return bool
+     */
     public static function isValid(string $key): bool
     {
         return (bool) preg_match('/^[A-Za-z0-9\-]{8,128}$/', $key);
     }
 
+    /**
+     * Lowercase and trim a host so comparisons are stable.
+     *
+     * @param string $host
+     * @return string
+     */
     protected function normalize(string $host): string
     {
         return Str::lower(trim($host));

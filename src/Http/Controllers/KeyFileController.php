@@ -13,6 +13,14 @@ use Illuminate\Http\Response;
  */
 class KeyFileController
 {
+    /**
+     * Serve the key file belonging to the host being requested.
+     *
+     * @param Request $request
+     * @param string $key
+     * @param KeyRepository $keys
+     * @return Response
+     */
     public function __invoke(Request $request, string $key, KeyRepository $keys): Response
     {
         $expected = $keys->forHost($request->getHost());

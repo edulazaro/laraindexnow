@@ -28,16 +28,34 @@ class Submission extends Model
         'created_at' => 'datetime',
     ];
 
+    /**
+     * The configured table name.
+     *
+     * @return string
+     */
     public function getTable(): string
     {
         return config('indexnow.table', 'indexnow_submissions');
     }
 
+    /**
+     * Only genuine failures, with skipped submissions excluded.
+     *
+     * @param mixed $query
+     * @return mixed
+     */
     public function scopeFailed($query)
     {
         return $query->where('successful', false)->where('skipped', false);
     }
 
+    /**
+     * Only submissions made for one host.
+     *
+     * @param mixed $query
+     * @param string $host
+     * @return mixed
+     */
     public function scopeForHost($query, string $host)
     {
         return $query->where('host', $host);

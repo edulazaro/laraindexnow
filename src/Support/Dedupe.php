@@ -10,6 +10,15 @@ use Illuminate\Contracts\Cache\Repository;
  */
 class Dedupe
 {
+    /**
+     * Create the window.
+     *
+     * @param Repository $cache
+     * @param bool $enabled
+     * @param int $ttl
+     * @param string $prefix
+     * @return void
+     */
     public function __construct(
         protected Repository $cache,
         protected bool $enabled = true,
@@ -19,6 +28,8 @@ class Dedupe
     }
 
     /**
+     * Drop the URLs submitted recently enough to still be inside the window.
+     *
      * @param list<string> $urls
      * @return list<string>
      */
@@ -32,7 +43,10 @@ class Dedupe
     }
 
     /**
+     * Record URLs as just submitted.
+     *
      * @param list<string> $urls
+     * @return void
      */
     public function mark(array $urls): void
     {
@@ -46,7 +60,10 @@ class Dedupe
     }
 
     /**
+     * Let URLs through again before the window is over.
+     *
      * @param list<string> $urls
+     * @return void
      */
     public function forget(array $urls): void
     {
@@ -55,6 +72,12 @@ class Dedupe
         }
     }
 
+    /**
+     * The cache key standing for one URL.
+     *
+     * @param string $url
+     * @return string
+     */
     protected function key(string $url): string
     {
         return $this->prefix . sha1($url);

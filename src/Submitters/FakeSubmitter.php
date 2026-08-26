@@ -15,6 +15,13 @@ class FakeSubmitter implements Submitter
     /** @var list<SubmissionResult> */
     protected array $submissions = [];
 
+    /**
+     * Record the submission instead of sending it.
+     *
+     * @param string $host
+     * @param list<string> $urls
+     * @return SubmissionResult
+     */
     public function submit(string $host, array $urls): SubmissionResult
     {
         $result = SubmissionResult::success($host, array_values($urls), 200, 'Faked.');
@@ -25,6 +32,8 @@ class FakeSubmitter implements Submitter
     }
 
     /**
+     * Every recorded submission, in order.
+     *
      * @return list<SubmissionResult>
      */
     public function submissions(): array
@@ -33,6 +42,8 @@ class FakeSubmitter implements Submitter
     }
 
     /**
+     * Every distinct URL recorded across all submissions.
+     *
      * @return list<string>
      */
     public function submitted(): array
@@ -43,6 +54,12 @@ class FakeSubmitter implements Submitter
         )));
     }
 
+    /**
+     * Assert that a URL was submitted.
+     *
+     * @param string|Closure $url
+     * @return void
+     */
     public function assertSubmitted(string|Closure $url): void
     {
         $submitted = $this->submitted();
@@ -57,21 +74,43 @@ class FakeSubmitter implements Submitter
         ));
     }
 
+    /**
+     * Assert that a URL was not submitted.
+     *
+     * @param string $url
+     * @return void
+     */
     public function assertNotSubmitted(string $url): void
     {
         Assert::assertNotContains($url, $this->submitted(), "URL [{$url}] should not have been submitted to IndexNow.");
     }
 
+    /**
+     * Assert that nothing was submitted at all.
+     *
+     * @return void
+     */
     public function assertNothingSubmitted(): void
     {
         Assert::assertSame([], $this->submitted(), 'Expected no IndexNow submissions.');
     }
 
+    /**
+     * Assert how many distinct URLs were submitted.
+     *
+     * @param int $count
+     * @return void
+     */
     public function assertSubmittedCount(int $count): void
     {
         Assert::assertCount($count, $this->submitted(), "Expected {$count} URLs submitted to IndexNow.");
     }
 
+    /**
+     * Forget everything recorded so far.
+     *
+     * @return void
+     */
     public function reset(): void
     {
         $this->submissions = [];

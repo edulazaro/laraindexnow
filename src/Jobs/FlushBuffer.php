@@ -25,6 +25,12 @@ class FlushBuffer implements ShouldQueue
 
     public bool $afterCommit = true;
 
+    /**
+     * Drain the buffer into one job per host batch.
+     *
+     * @param IndexNowManager $manager
+     * @return void
+     */
     public function handle(IndexNowManager $manager): void
     {
         $this->releaseMarker();
@@ -35,6 +41,8 @@ class FlushBuffer implements ShouldQueue
     /**
      * Released before draining, so events arriving while this job runs can
      * schedule the next flush instead of being held until the window expires.
+     *
+     * @return void
      */
     protected function releaseMarker(): void
     {

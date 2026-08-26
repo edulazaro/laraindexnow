@@ -12,6 +12,12 @@ use EduLazaro\IndexNow\SubmissionResult;
  */
 class DatabaseLogger implements SubmissionLogger
 {
+    /**
+     * Store the outcome as one row.
+     *
+     * @param SubmissionResult $result
+     * @return void
+     */
     public function record(SubmissionResult $result): void
     {
         Submission::create([

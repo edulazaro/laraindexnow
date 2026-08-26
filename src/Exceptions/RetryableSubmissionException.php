@@ -10,7 +10,13 @@ namespace EduLazaro\IndexNow\Exceptions;
 class RetryableSubmissionException extends IndexNowException
 {
     /**
+     * Create the exception carrying what failed and when to try again.
+     *
+     * @param string $message
+     * @param string $host
      * @param list<string> $urls
+     * @param int|null $retryAfter
+     * @return void
      */
     public function __construct(
         string $message,

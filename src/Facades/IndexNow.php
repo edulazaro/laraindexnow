@@ -26,6 +26,11 @@ use Illuminate\Support\Facades\Facade;
  */
 class IndexNow extends Facade
 {
+    /**
+     * The container binding behind the facade.
+     *
+     * @return string
+     */
     protected static function getFacadeAccessor(): string
     {
         return IndexNowManager::class;

@@ -20,26 +20,58 @@ use RuntimeException;
  */
 class IndexNowObserver
 {
+    /**
+     * A new record, which can only have entered the index.
+     *
+     * @param Model $model
+     * @return void
+     */
     public function created(Model $model): void
     {
         $this->process($model, before: false);
     }
 
+    /**
+     * An edit, where what it was has to be compared against what it is.
+     *
+     * @param Model $model
+     * @return void
+     */
     public function updated(Model $model): void
     {
         $this->process($model);
     }
 
+    /**
+     * A removal, which can only have taken it out of the index.
+     *
+     * @param Model $model
+     * @return void
+     */
     public function deleted(Model $model): void
     {
         $this->process($model, after: false);
     }
 
+    /**
+     * A soft delete undone, which can only have put it back.
+     *
+     * @param Model $model
+     * @return void
+     */
     public function restored(Model $model): void
     {
         $this->process($model, before: false);
     }
 
+    /**
+     * Work out whether this write changed the record's presence in the index, and submit whatever it affected.
+     *
+     * @param Model $model
+     * @param bool|null $before
+     * @param bool|null $after
+     * @return void
+     */
     protected function process(Model $model, ?bool $before = null, ?bool $after = null): void
     {
         $manager = app(IndexNowManager::class);
@@ -90,6 +122,10 @@ class IndexNowObserver
      * Hold the submission until the surrounding transaction commits, so a
      * rolled back write never reaches a search engine. Runs immediately when
      * there is no transaction open.
+     *
+     * @param Model $model
+     * @param callable $callback
+     * @return void
      */
     protected function afterCommit(Model $model, callable $callback): void
     {
@@ -105,6 +141,9 @@ class IndexNowObserver
      * whether it used to be indexable and what its URL used to be. Relations
      * are carried over so conditions that touch them do not blow up, but they
      * reflect the current state, not the previous one.
+     *
+     * @param Model $model
+     * @return Model|null
      */
     protected function originalState(Model $model): ?Model
     {
@@ -126,6 +165,10 @@ class IndexNowObserver
      * Whether this write touched anything that matters. A bumped counter is a
      * write, not a content change, and submitting for it wastes the crawl
      * budget the protocol is supposed to protect.
+     *
+     * @param Model $model
+     * @param Registration $registration
+     * @return bool
      */
     protected function contentChanged(Model $model, Registration $registration): bool
     {

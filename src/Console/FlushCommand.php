@@ -11,6 +11,12 @@ class FlushCommand extends Command
 
     protected $description = 'Send whatever is waiting in the IndexNow buffer';
 
+    /**
+     * Send or queue whatever is waiting in the buffer.
+     *
+     * @param IndexNowManager $manager
+     * @return int
+     */
     public function handle(IndexNowManager $manager): int
     {
         $buffered = $manager->buffer()->count();

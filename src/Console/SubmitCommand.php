@@ -14,6 +14,12 @@ class SubmitCommand extends Command
 
     protected $description = 'Submit URLs to IndexNow';
 
+    /**
+     * Submit the given URLs, inline unless told otherwise.
+     *
+     * @param IndexNowManager $manager
+     * @return int
+     */
     public function handle(IndexNowManager $manager): int
     {
         $urls = (array) $this->argument('url');

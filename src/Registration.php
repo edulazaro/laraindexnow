@@ -24,8 +24,11 @@ class Registration
     protected ?Policy $resolvedPolicy = null;
 
     /**
+     * Create the registration for one model.
+     *
      * @param class-string<Model> $model
      * @param class-string<Policy>|null $policy
+     * @return void
      */
     public function __construct(
         public readonly string $model,
@@ -34,7 +37,10 @@ class Registration
     }
 
     /**
+     * Define how the URL of a record is built.
+     *
      * @param Closure(Model): ?string $resolver
+     * @return static
      */
     public function url(Closure $resolver): static
     {
@@ -44,7 +50,10 @@ class Registration
     }
 
     /**
+     * Define when a record belongs in a search index.
+     *
      * @param Closure(Model): bool $condition
+     * @return static
      */
     public function when(Closure $condition): static
     {
@@ -54,7 +63,10 @@ class Registration
     }
 
     /**
+     * Define which attributes do not count as a content change.
+     *
      * @param list<string> $attributes
+     * @return static
      */
     public function ignoring(array $attributes): static
     {
@@ -64,7 +76,10 @@ class Registration
     }
 
     /**
+     * Define other URLs this record's writes leave out of date.
+     *
      * @param Closure(Model): list<string> $resolver
+     * @return static
      */
     public function affects(Closure $resolver): static
     {
@@ -73,6 +88,12 @@ class Registration
         return $this;
     }
 
+    /**
+     * The URL of a record, from the closure or from the policy.
+     *
+     * @param Model $model
+     * @return string|null
+     */
     public function urlFor(Model $model): ?string
     {
         if ($this->url) {
@@ -90,6 +111,9 @@ class Registration
 
     /**
      * Whether the given state of the model belongs in a search index.
+     *
+     * @param Model $model
+     * @return bool
      */
     public function passes(Model $model): bool
     {
@@ -105,6 +129,9 @@ class Registration
     }
 
     /**
+     * The other URLs left out of date by writing this record.
+     *
+     * @param Model $model
      * @return list<string>
      */
     public function affectedUrls(Model $model): array
@@ -119,6 +146,8 @@ class Registration
     }
 
     /**
+     * The attributes whose change is not a content change.
+     *
      * @return list<string>
      */
     public function ignoredAttributes(): array
@@ -130,11 +159,21 @@ class Registration
         return $this->policy()?->ignoring() ?? [];
     }
 
+    /**
+     * The policy class backing this registration, if there is one.
+     *
+     * @return string|null
+     */
     public function policyClass(): ?string
     {
         return $this->policy;
     }
 
+    /**
+     * How this registration was configured, for the models command.
+     *
+     * @return string
+     */
     public function describe(): string
     {
         if ($this->policy) {
@@ -151,6 +190,11 @@ class Registration
         return $parts === [] ? 'closures (none defined)' : 'closures: ' . implode(', ', $parts);
     }
 
+    /**
+     * The resolved policy instance, if this registration has one.
+     *
+     * @return Policy|null
+     */
     protected function policy(): ?Policy
     {
         if (! $this->policy) {

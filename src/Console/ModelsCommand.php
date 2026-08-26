@@ -15,6 +15,12 @@ class ModelsCommand extends Command
 
     protected $description = 'List the models tracked by IndexNow';
 
+    /**
+     * List the models being tracked.
+     *
+     * @param IndexNowManager $manager
+     * @return int
+     */
     public function handle(IndexNowManager $manager): int
     {
         $registrations = $manager->registrations();

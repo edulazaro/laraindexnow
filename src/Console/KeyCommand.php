@@ -13,6 +13,12 @@ class KeyCommand extends Command
 
     protected $description = 'Generate an IndexNow key and show where it has to be published';
 
+    /**
+     * Generate a key and print where it has to be published.
+     *
+     * @param KeyRepository $keys
+     * @return int
+     */
     public function handle(KeyRepository $keys): int
     {
         $length = max(8, min(128, (int) $this->option('length')));

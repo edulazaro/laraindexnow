@@ -27,6 +27,12 @@ class IndexNowManager
 
     protected bool $faking = false;
 
+    /**
+     * Create the registrar and submission entry point.
+     *
+     * @param Application $app
+     * @return void
+     */
     public function __construct(protected Application $app)
     {
     }
@@ -39,6 +45,7 @@ class IndexNowManager
      *
      * @param class-string<Model> $model
      * @param class-string<Policy>|null $policy
+     * @return Registration
      */
     public function track(string $model, ?string $policy = null): Registration
     {
@@ -56,6 +63,7 @@ class IndexNowManager
      * covered instead of falling through silently.
      *
      * @param Model|class-string<Model> $model
+     * @return Registration|null
      */
     public function registrationFor(Model|string $model): ?Registration
     {
@@ -71,6 +79,8 @@ class IndexNowManager
     }
 
     /**
+     * Every tracked model, keyed by class name.
+     *
      * @return array<class-string<Model>, Registration>
      */
     public function registrations(): array
@@ -83,6 +93,7 @@ class IndexNowManager
      * default, inline when the queue is disabled.
      *
      * @param string|list<string> $urls
+     * @return void
      */
     public function submit(string|array $urls): void
     {
@@ -107,6 +118,7 @@ class IndexNowManager
      * Submit right now and hand back what the endpoint answered.
      *
      * @param string|list<string> $urls
+     * @param bool $force
      * @return list<SubmissionResult>
      */
     public function submitNow(string|array $urls, bool $force = false): array
@@ -122,6 +134,9 @@ class IndexNowManager
 
     /**
      * Resolve a model's URL through its registration and submit it.
+     *
+     * @param Model $model
+     * @return void
      */
     public function submitModel(Model $model): void
     {
@@ -141,6 +156,8 @@ class IndexNowManager
 
     /**
      * Hand whatever is buffered to the queue.
+     *
+     * @return int
      */
     public function flush(): int
     {
@@ -178,6 +195,10 @@ class IndexNowManager
     /**
      * One request. This is what the queued job calls, so a retryable failure
      * bubbles up with the payload intact and the queue retries it.
+     *
+     * @param string $host
+     * @param list<string> $urls
+     * @return SubmissionResult
      */
     public function sendBatch(string $host, array $urls): SubmissionResult
     {
@@ -209,6 +230,9 @@ class IndexNowManager
     /**
      * Run a callback with every submission suppressed. For imports, seeders
      * and backfills that would otherwise flood the endpoint.
+     *
+     * @param Closure $callback
+     * @return mixed
      */
     public function withoutSubmissions(Closure $callback): mixed
     {
@@ -223,11 +247,21 @@ class IndexNowManager
         }
     }
 
+    /**
+     * Whether submissions are currently suppressed.
+     *
+     * @return bool
+     */
     public function paused(): bool
     {
         return $this->paused;
     }
 
+    /**
+     * Whether submissions may happen at all here.
+     *
+     * @return bool
+     */
     public function enabled(): bool
     {
         if (! $this->config('enabled', true)) {
@@ -242,6 +276,8 @@ class IndexNowManager
     /**
      * Swap the transport for a recording double and stop queueing, so tests
      * can assert on what would have been submitted.
+     *
+     * @return FakeSubmitter
      */
     public function fake(): FakeSubmitter
     {
@@ -254,26 +290,51 @@ class IndexNowManager
         return $fake;
     }
 
+    /**
+     * The key resolver.
+     *
+     * @return KeyRepository
+     */
     public function keys(): KeyRepository
     {
         return $this->app->make(KeyRepository::class);
     }
 
+    /**
+     * The buffer holding URLs between events and the queue.
+     *
+     * @return UrlBuffer
+     */
     public function buffer(): UrlBuffer
     {
         return $this->app->make(UrlBuffer::class);
     }
 
+    /**
+     * The deduplication window.
+     *
+     * @return Dedupe
+     */
     public function dedupe(): Dedupe
     {
         return $this->app->make(Dedupe::class);
     }
 
+    /**
+     * The configured transport.
+     *
+     * @return Submitter
+     */
     public function submitter(): Submitter
     {
         return $this->app->make(Submitter::class);
     }
 
+    /**
+     * The configured submission logger.
+     *
+     * @return SubmissionLogger
+     */
     public function logger(): SubmissionLogger
     {
         return $this->app->make(SubmissionLogger::class);
@@ -283,6 +344,7 @@ class IndexNowManager
      * Normalise, validate and filter a set of URLs before anything is sent.
      *
      * @param string|list<string> $urls
+     * @param bool $force
      * @return list<string>
      */
     protected function prepare(string|array $urls, bool $force = false): array
@@ -321,6 +383,8 @@ class IndexNowManager
     }
 
     /**
+     * Send a set of URLs now, one request per host batch.
+     *
      * @param list<string> $urls
      * @return list<SubmissionResult>
      */
@@ -369,6 +433,9 @@ class IndexNowManager
     /**
      * Exactly one flush job per window. The marker is atomic, so a burst of
      * events does not queue a burst of jobs.
+     *
+     * @param bool $immediate
+     * @return void
      */
     protected function scheduleFlush(bool $immediate = false): void
     {
@@ -388,6 +455,13 @@ class IndexNowManager
         }
     }
 
+    /**
+     * Queue a job on the configured connection and queue.
+     *
+     * @param object $job
+     * @param int $delay
+     * @return void
+     */
     protected function dispatch(object $job, int $delay = 0): void
     {
         $pending = dispatch($job)
@@ -399,21 +473,43 @@ class IndexNowManager
         }
     }
 
+    /**
+     * Whether submissions go through the queue.
+     *
+     * @return bool
+     */
     protected function queueEnabled(): bool
     {
         return ! $this->faking && (bool) $this->config('queue.enabled', true);
     }
 
+    /**
+     * How many URLs the buffer may hold before flushing early.
+     *
+     * @return int
+     */
     protected function maxUrls(): int
     {
         return max((int) $this->config('buffer.max_urls', 10000), 1);
     }
 
+    /**
+     * The cache store backing the buffer and the window.
+     *
+     * @return CacheRepository
+     */
     protected function cache(): CacheRepository
     {
         return $this->app->make('cache')->store($this->config('buffer.store'));
     }
 
+    /**
+     * Read one of this package's settings.
+     *
+     * @param string $key
+     * @param mixed $default
+     * @return mixed
+     */
     protected function config(string $key, mixed $default = null): mixed
     {
         return $this->app->make('config')->get('indexnow.' . $key, $default);

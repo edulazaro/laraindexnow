@@ -12,6 +12,14 @@ use Illuminate\Contracts\Cache\Repository;
  */
 class UrlBuffer
 {
+    /**
+     * Create the buffer.
+     *
+     * @param Repository $cache
+     * @param string $key
+     * @param int $max
+     * @return void
+     */
     public function __construct(
         protected Repository $cache,
         protected string $key = 'indexnow:buffer',
@@ -20,6 +28,8 @@ class UrlBuffer
     }
 
     /**
+     * Add URLs to the buffer, ignoring the ones already waiting.
+     *
      * @param list<string> $urls
      * @return int URLs held after the push
      */
@@ -58,22 +68,39 @@ class UrlBuffer
         });
     }
 
+    /**
+     * How many URLs are waiting.
+     *
+     * @return int
+     */
     public function count(): int
     {
         return count($this->read());
     }
 
+    /**
+     * Whether the buffer has reached its ceiling.
+     *
+     * @return bool
+     */
     public function full(): bool
     {
         return $this->count() >= $this->max;
     }
 
+    /**
+     * Discard everything waiting.
+     *
+     * @return void
+     */
     public function clear(): void
     {
         $this->cache->forget($this->key);
     }
 
     /**
+     * Read the buffer as it stands.
+     *
      * @return list<string>
      */
     protected function read(): array
@@ -84,7 +111,10 @@ class UrlBuffer
     }
 
     /**
+     * Replace the buffer with the given URLs.
+     *
      * @param list<string> $urls
+     * @return void
      */
     protected function write(array $urls): void
     {
@@ -94,6 +124,9 @@ class UrlBuffer
     /**
      * Serialise concurrent writers when the cache store supports locking, and
      * degrade to a plain read/write when it does not.
+     *
+     * @param callable $callback
+     * @return mixed
      */
     protected function locked(callable $callback): mixed
     {

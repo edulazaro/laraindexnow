@@ -27,7 +27,11 @@ class SubmitUrls implements ShouldQueue
     public bool $afterCommit = true;
 
     /**
+     * Create the job for one host batch.
+     *
+     * @param string $host
      * @param list<string> $urls
+     * @return void
      */
     public function __construct(
         public readonly string $host,
@@ -36,6 +40,8 @@ class SubmitUrls implements ShouldQueue
     }
 
     /**
+     * How long to wait between attempts, in seconds.
+     *
      * @return list<int>
      */
     public function backoff(): array
@@ -43,6 +49,12 @@ class SubmitUrls implements ShouldQueue
         return [60, 300, 900];
     }
 
+    /**
+     * Send this batch, releasing the job when the endpoint rate limits it.
+     *
+     * @param IndexNowManager $manager
+     * @return void
+     */
     public function handle(IndexNowManager $manager): void
     {
         try {
@@ -58,6 +70,11 @@ class SubmitUrls implements ShouldQueue
         }
     }
 
+    /**
+     * Identity of this batch, so the same one is not queued twice.
+     *
+     * @return string
+     */
     public function uniqueId(): string
     {
         return $this->host . ':' . sha1(implode('|', $this->urls));

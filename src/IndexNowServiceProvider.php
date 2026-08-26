@@ -23,6 +23,11 @@ use Illuminate\Support\ServiceProvider;
 
 class IndexNowServiceProvider extends ServiceProvider
 {
+    /**
+     * Register the package's bindings.
+     *
+     * @return void
+     */
     public function register(): void
     {
         $this->mergeConfigFrom(__DIR__ . '/../config/indexnow.php', 'indexnow');
@@ -88,6 +93,11 @@ class IndexNowServiceProvider extends ServiceProvider
         });
     }
 
+    /**
+     * Publish the package's files and register its route and commands.
+     *
+     * @return void
+     */
     public function boot(): void
     {
         $this->publishes([
@@ -117,6 +127,8 @@ class IndexNowServiceProvider extends ServiceProvider
     /**
      * The pattern is tight enough that it cannot swallow an application route:
      * it only matches a key shaped segment ending in .txt at the root.
+     *
+     * @return void
      */
     protected function registerKeyFileRoute(): void
     {

@@ -8,10 +8,22 @@ use Illuminate\Support\Facades\Log;
 
 class LogLogger implements SubmissionLogger
 {
+    /**
+     * Create the logger.
+     *
+     * @param string|null $channel
+     * @return void
+     */
     public function __construct(protected ?string $channel = null)
     {
     }
 
+    /**
+     * Write the outcome to the log, at a level matching how it went.
+     *
+     * @param SubmissionResult $result
+     * @return void
+     */
     public function record(SubmissionResult $result): void
     {
         $logger = $this->channel ? Log::channel($this->channel) : Log::driver();

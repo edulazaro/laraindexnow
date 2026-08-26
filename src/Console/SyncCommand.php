@@ -29,6 +29,12 @@ class SyncCommand extends Command
 
     protected $description = 'Submit every indexable record of a tracked model';
 
+    /**
+     * Walk a tracked model and submit every indexable record.
+     *
+     * @param IndexNowManager $manager
+     * @return int
+     */
     public function handle(IndexNowManager $manager): int
     {
         $class = $this->resolveModel((string) $this->argument('model'), $manager);
@@ -113,6 +119,10 @@ class SyncCommand extends Command
     }
 
     /**
+     * The URLs one record contributes to the backfill.
+     *
+     * @param Registration $registration
+     * @param Model $model
      * @return list<string>
      */
     protected function urlsFor(Registration $registration, Model $model): array
@@ -123,7 +133,12 @@ class SyncCommand extends Command
     }
 
     /**
+     * Hand one batch over, or print it when this is a dry run.
+     *
+     * @param IndexNowManager $manager
      * @param list<string> $urls
+     * @param bool $dryRun
+     * @return int
      */
     protected function send(IndexNowManager $manager, array $urls, bool $dryRun): int
     {
@@ -159,6 +174,13 @@ class SyncCommand extends Command
         return $sent;
     }
 
+    /**
+     * How many rows the progress bar has to cover.
+     *
+     * @param string $class
+     * @param int|null $limit
+     * @return int
+     */
     protected function countRows(string $class, ?int $limit): int
     {
         $count = $class::query()->count();
@@ -167,6 +189,10 @@ class SyncCommand extends Command
     }
 
     /**
+     * Find the tracked model behind a class name or a short name.
+     *
+     * @param string $name
+     * @param IndexNowManager $manager
      * @return class-string<Model>|null
      */
     protected function resolveModel(string $name, IndexNowManager $manager): ?string

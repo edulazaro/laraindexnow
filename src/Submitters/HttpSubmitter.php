@@ -12,6 +12,14 @@ use Illuminate\Support\Facades\Http;
 
 class HttpSubmitter implements Submitter
 {
+    /**
+     * Create the transport.
+     *
+     * @param KeyRepository $keys
+     * @param string $endpoint
+     * @param int $timeout
+     * @return void
+     */
     public function __construct(
         protected KeyRepository $keys,
         protected string $endpoint = 'https://api.indexnow.org/indexnow',
@@ -19,6 +27,13 @@ class HttpSubmitter implements Submitter
     ) {
     }
 
+    /**
+     * Send one batch of same host URLs to the endpoint.
+     *
+     * @param string $host
+     * @param list<string> $urls
+     * @return SubmissionResult
+     */
     public function submit(string $host, array $urls): SubmissionResult
     {
         $urls = array_values($urls);
@@ -48,6 +63,14 @@ class HttpSubmitter implements Submitter
         return $this->interpret($host, $urls, $response, $key);
     }
 
+    /**
+     * A lone URL goes as a GET, which the protocol allows.
+     *
+     * @param string $host
+     * @param string $url
+     * @param string $key
+     * @return Response
+     */
     protected function submitOne(string $host, string $url, string $key): Response
     {
         return Http::timeout($this->timeout)
@@ -59,6 +82,14 @@ class HttpSubmitter implements Submitter
             ]));
     }
 
+    /**
+     * Several URLs go as one JSON POST.
+     *
+     * @param string $host
+     * @param list<string> $urls
+     * @param string $key
+     * @return Response
+     */
     protected function submitMany(string $host, array $urls, string $key): Response
     {
         return Http::timeout($this->timeout)
@@ -76,6 +107,12 @@ class HttpSubmitter implements Submitter
      * The status codes carry the whole diagnosis, and the useless ones are the
      * ones people misread: 202 is a success with the key still being verified,
      * and 403 almost always means the key file is not publicly readable.
+     *
+     * @param string $host
+     * @param list<string> $urls
+     * @param Response $response
+     * @param string $key
+     * @return SubmissionResult
      */
     protected function interpret(string $host, array $urls, Response $response, string $key): SubmissionResult
     {
@@ -133,6 +170,12 @@ class HttpSubmitter implements Submitter
         };
     }
 
+    /**
+     * The endpoint's own Retry-After, when it sent one.
+     *
+     * @param Response $response
+     * @return int|null
+     */
     protected function retryAfter(Response $response): ?int
     {
         $header = $response->header('Retry-After');

@@ -17,6 +17,12 @@ class VerifyCommand extends Command
 
     protected $description = 'Check that the IndexNow key file is publicly readable';
 
+    /**
+     * Check every configured host, or only the one given.
+     *
+     * @param KeyRepository $keys
+     * @return int
+     */
     public function handle(KeyRepository $keys): int
     {
         $hosts = $this->option('host') ? [$this->option('host')] : $keys->allowedHosts();
@@ -36,6 +42,13 @@ class VerifyCommand extends Command
         return $failed ? self::FAILURE : self::SUCCESS;
     }
 
+    /**
+     * Fetch one host's key file and report what came back.
+     *
+     * @param string $host
+     * @param KeyRepository $keys
+     * @return bool
+     */
     protected function verify(string $host, KeyRepository $keys): bool
     {
         $key = $keys->forHost($host);
