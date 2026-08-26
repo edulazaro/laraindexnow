@@ -77,15 +77,45 @@ public function boot(): void
 }
 ```
 
-| Method | Purpose |
-| --- | --- |
-| `url()` | The canonical URL of the record. Return `null` and it is never submitted. |
-| `when()` | Whether the record belongs in a search index. Defaults to always. |
-| `ignoring()` | Attributes whose change is not a content change. |
-| `affects()` | Other URLs this write left out of date. |
+| Method | Asks about | Purpose |
+| --- | --- | --- |
+| `url()` | | The canonical URL of the record. Return `null` and it is never submitted. |
+| `when($attr, $value)` | the record now | The value an attribute has to hold. A closure judges the whole record. |
+| `whenIn($attr, [...])` | the record now | Any of several values. |
+| `whenHolds($attr, $value)` | the record now | The same as `when()`, spelled out to read next to `whenWas()`. |
+| `whenWas($attr, $value)` | the change | The value the attribute held before this write. |
+| `whenWasIn($attr, [...])` | the change | Any of several previous values. |
+| `whenChanged(...$attrs)` | the change | Those attributes changed, whatever their values. |
+| `whenBecame($attr, $value)` | the change | It just took that value, having held something else. |
+| `whenBecameIn($attr, [...])` | the change | It just took any of several values. |
+| `whenBecameFrom($attr, $to, $from)` | the change | The exact transition, both ends pinned down. |
+| `whenLeft($attr, $value)` | the change | It stopped holding that value. |
+| `whenLeftIn($attr, [...])` | the change | It stopped holding any of several values. |
+| `ignoring([...])` | | Attributes whose change is not a content change. |
+| `affects(fn)` | | Other URLs this write left out of date. |
 
-`track()` registers the observer for you and is safe to call twice: the second call returns
-the same registration instead of adding a second observer.
+**Conditions combine with AND, values with OR.** Every condition you chain has to
+hold. Use the `In` variants for several possible values of one attribute, and pass a
+map instead of an attribute name to declare several conditions at once:
+
+```php
+    ->whenIn('status', ['published', 'featured'])              // one attribute, several values
+    ->when(['status' => 'published', 'review' => 'correct'])   // several attributes
+    ->whenBecame(['published' => true, 'status' => 'live'])
+```
+
+```php
+IndexNow::track(Post::class)
+    ->url(fn (Post $post) => route('blog.show', $post->slug))
+    ->whenBecame('published', true)      // it just flipped to true
+    ->when('review', 'correct');         // and this holds right now
+```
+
+Backed enums are compared by their value, so `whenBecame('status', 'published')`
+matches an attribute cast to an enum without unwrapping it yourself.
+
+`track()` registers the observer for you and is safe to call twice: the second call
+returns the same registration instead of adding a second observer.
 
 ### Policy classes
 
@@ -116,28 +146,33 @@ Only `url()` is required.
 
 ## What actually triggers a submission
 
-The question is never "is this indexable now", it is "did its presence in the index change".
-A record leaving the index matters as much as one entering it: the URL now 404s and the
-engines should be told to look.
+**With a transition condition**, that condition decides, full stop. `whenBecame`,
+`whenBecameFrom`, `whenLeft`, `whenChanged` and `whenWas` all need both states, so
+they only apply to writes.
 
-| Before | After | Submitted |
+**Without one**, the default rule applies, and it asks a single question: does this
+record belong in the index, before and after? That answer is whatever your `when()`
+conditions return, as a plain true or false.
+
+| `when()` before | `when()` after | Submitted |
 | --- | --- | --- |
-| draft | draft | no |
-| draft | published | yes, it entered the index |
-| published | published, content changed | yes |
-| published | published, only `views` changed | no |
-| published | draft | **yes**, it left the index |
-| published | deleted | **yes** |
-| draft | deleted | no |
-| slug changed | | yes, both the old and the new URL |
+| false | false | no |
+| false | true | yes, it entered the index |
+| true | true | only if a content attribute changed |
+| true | false | **yes**, it left the index |
 
-Four Eloquent events are observed: `created`, `updated`, `deleted` and `restored`. `saved`
-is deliberately not one of them, it fires alongside `created` and `updated` and would double
-every submission. Neither is `forceDeleted`, which arrives after `deleted` already fired for
-the same removal.
+That last row is the one most implementations get wrong. A record leaving the index
+matters as much as one entering it: the URL now 404s and the engines should be told
+to look. The same goes for a deleted record, and for a changed slug, where both the
+old and the new URL go out.
 
-Submissions are held until the surrounding transaction commits, so a rolled back write never
-reaches a search engine.
+Four Eloquent events are observed: `created`, `updated`, `deleted` and `restored`.
+`saved` is deliberately not one of them, it fires alongside `created` and `updated`
+and would double every submission. Neither is `forceDeleted`, which arrives after
+`deleted` already fired for the same removal.
+
+Submissions are held until the surrounding transaction commits, so a rolled back
+write never reaches a search engine.
 
 ### The gap you need to know about
 

@@ -2,6 +2,7 @@
 
 namespace EduLazaro\IndexNow\Observers;
 
+use EduLazaro\IndexNow\Change;
 use EduLazaro\IndexNow\IndexNowManager;
 use EduLazaro\IndexNow\Registration;
 use Illuminate\Database\Eloquent\Model;
@@ -28,7 +29,7 @@ class IndexNowObserver
      */
     public function created(Model $model): void
     {
-        $this->process($model, before: false);
+        $this->process($model, Change::CREATED, before: false);
     }
 
     /**
@@ -39,7 +40,7 @@ class IndexNowObserver
      */
     public function updated(Model $model): void
     {
-        $this->process($model);
+        $this->process($model, Change::UPDATED);
     }
 
     /**
@@ -50,7 +51,7 @@ class IndexNowObserver
      */
     public function deleted(Model $model): void
     {
-        $this->process($model, after: false);
+        $this->process($model, Change::DELETED, after: false);
     }
 
     /**
@@ -61,18 +62,19 @@ class IndexNowObserver
      */
     public function restored(Model $model): void
     {
-        $this->process($model, before: false);
+        $this->process($model, Change::RESTORED, before: false);
     }
 
     /**
      * Work out whether this write changed the record's presence in the index, and submit whatever it affected.
      *
      * @param Model $model
+     * @param string $event
      * @param bool|null $before
      * @param bool|null $after
      * @return void
      */
-    protected function process(Model $model, ?bool $before = null, ?bool $after = null): void
+    protected function process(Model $model, string $event, ?bool $before = null, ?bool $after = null): void
     {
         $manager = app(IndexNowManager::class);
 
@@ -88,15 +90,25 @@ class IndexNowObserver
 
         $original = $this->originalState($model);
 
-        $before ??= $original ? $registration->passes($original) : false;
-        $after ??= $registration->passes($model);
+        // A transition rule, when there is one, decides on its own: it can see
+        // both states, so it knows things the indexable predicate cannot.
+        $decision = $registration->decide(new Change($model, $original, $event));
 
-        if (! $before && ! $after) {
+        if ($decision === false) {
             return;
         }
 
-        if ($before && $after && ! $this->contentChanged($model, $registration)) {
-            return;
+        if ($decision === null) {
+            $before ??= $original ? $registration->passes($original) : false;
+            $after ??= $registration->passes($model);
+
+            if (! $before && ! $after) {
+                return;
+            }
+
+            if ($before && $after && ! $this->contentChanged($model, $registration)) {
+                return;
+            }
         }
 
         $urls = [];

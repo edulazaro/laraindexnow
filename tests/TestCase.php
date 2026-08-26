@@ -31,6 +31,8 @@ abstract class TestCase extends Orchestra
             $table->id();
             $table->string('slug');
             $table->string('status')->default('draft');
+            $table->boolean('published')->default(false);
+            $table->string('review')->nullable();
             $table->unsignedInteger('views')->default(0);
             $table->timestamps();
             $table->softDeletes();
