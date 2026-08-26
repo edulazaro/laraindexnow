@@ -23,7 +23,16 @@ class FlushBuffer implements ShouldQueue
 
     public int $tries = 1;
 
-    public bool $afterCommit = true;
+    /**
+     * Create the job, held back until the surrounding transaction commits so a
+     * rolled back write is never announced to a search engine.
+     *
+     * @return void
+     */
+    public function __construct()
+    {
+        $this->afterCommit();
+    }
 
     /**
      * Drain the buffer into one job per host batch.
