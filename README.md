@@ -80,7 +80,11 @@ public function boot(): void
 | Method | Asks about | Purpose |
 | --- | --- | --- |
 | `url($routeOrFn)` | | The canonical URL of the record: a route name, a literal URL, or a closure. Return `null` and it is never submitted. |
+| `when($attr)` | the record now | The attribute holds something true. |
 | `when($attr, $value)` | the record now | The value an attribute has to hold. A closure judges the whole record. |
+| `when($attr, $op, $value)` | the record now | Compared: `=`, `==`, `!=`, `<>`, `>`, `>=`, `<`, `<=`. |
+| `whenNot($attr)` | the record now | The attribute holds something false. |
+| `whenNot($attr, $value)` | the record now | Anything but that value. |
 | `whenIn($attr, [...])` | the record now | Any of several values. |
 | `whenHolds($attr, $value)` | the record now | The same as `when()`, spelled out to read next to `whenWas()`. |
 | `whenWas($attr, $value)` | the change | The value the attribute held before this write. |
@@ -92,6 +96,7 @@ public function boot(): void
 | `whenLeft($attr, $value)` | the change | It stopped holding that value. |
 | `whenLeftIn($attr, [...])` | the change | It stopped holding any of several values. |
 | `whenIncrements($attr)` | the change | A numeric attribute went up, whatever the amount. |
+| `sets($attr, $value)` | | Written on the record once its URL has been handed over. Defaults to true. |
 | `ignoring([...])` | | Attributes whose change is not a content change. |
 | `affects($urls)` | | Other URLs this write left out of date: a route name, a URL, an array, or a closure. |
 
@@ -114,6 +119,53 @@ IndexNow::track(Post::class)
 
 Backed enums are compared by their value, so `whenBecame('status', 'published')`
 matches an attribute cast to an enum without unwrapping it yourself.
+
+### Reading an attribute as a flag
+
+Named on its own, an attribute has to hold something true, and `whenNot()` is
+the opposite. Truth is read the way PHP reads it, so `1`, `"1"` and `true` all
+pass while `0`, `"0"`, `null` and `""` do not. That covers a `tinyint(1)` with no
+cast, and it covers a counter: `when('comment_count')` is "has at least one".
+
+```php
+    ->when('published')            // published is true
+    ->whenNot('spam')              // spam is false
+    ->when('comment_count')        // has at least one
+    ->when('comment_count', '>=', 5)
+```
+
+These ask about the record as it stands, so `indexnow:sync` can answer them too
+and a registration built only from them is not a transition rule.
+
+### Submitting once, and remembering it
+
+`sets()` writes an attribute on the record once its URL has been handed over.
+The value defaults to true, which is the flag column case; pass another one, or
+a closure, for anything else.
+Put the same attribute in the conditions and the record drops out the moment it
+is marked, which is how you say "submit this once, ever":
+
+```php
+IndexNow::track(Game::class)
+    ->url('games.show')
+    ->whenNot('index_now_sent')
+    ->when('published')
+    ->sets('index_now_sent');
+```
+
+It also makes `indexnow:sync` resumable: each pass only picks up what is left,
+instead of resubmitting the whole table. A dry run never writes.
+
+Two things to know. The write is quiet, because a normal save would fire another
+event and the record, having just left the conditions, would be submitted a
+second time. And marking means handed over, not accepted by a search engine: the
+buffer carries URLs and nothing else, so by the time a submission succeeds or
+fails there is no record left to point back at. Listen for `SubmissionFailed` if
+a failure has to undo it.
+
+A flag like this is the wrong tool when a page should be resubmitted after an
+edit, since a written record never comes back. For that, declare the edit as its
+own registration with `whenChanged()`.
 
 ### Several ways in: registrations combine with OR
 

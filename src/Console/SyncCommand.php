@@ -77,6 +77,7 @@ class SyncCommand extends Command
                 // Registrations are an OR, so one URL per record however many
                 // of them consider it indexable.
                 $rowUrls = [];
+                $setting = [];
 
                 foreach ($registrations as $registration) {
                     if (! $registration->passes($row)) {
@@ -86,10 +87,20 @@ class SyncCommand extends Command
                     foreach ($this->urlsFor($registration, $row) as $url) {
                         $rowUrls[$url] = true;
                     }
+
+                    $setting[] = $registration;
                 }
 
                 if ($rowUrls === []) {
                     continue;
+                }
+
+                // Not on a dry run: it reports what a real pass would submit,
+                // and writing would make the pass after it report nothing.
+                if (! $dryRun) {
+                    foreach ($setting as $registration) {
+                        $registration->applySet($row);
+                    }
                 }
 
                 foreach (array_keys($rowUrls) as $url) {

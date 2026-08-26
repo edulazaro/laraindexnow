@@ -96,6 +96,7 @@ class IndexNowObserver
         // indexing through more than one route is declared as one registration
         // per route, which keeps every route's conditions an AND of its own.
         $urls = [];
+        $setting = [];
 
         foreach ($registrations as $registration) {
             if (! $this->wants($registration, $change, $model, $original, $before, $after)) {
@@ -115,6 +116,8 @@ class IndexNowObserver
             foreach ($registration->affectedUrls($model) as $affected) {
                 $urls[] = $affected;
             }
+
+            $setting[] = $registration;
         }
 
         if ($urls === []) {
@@ -125,7 +128,15 @@ class IndexNowObserver
         // so collapse them here rather than sending it twice.
         $urls = array_values(array_unique($urls));
 
-        $this->afterCommit($model, fn () => $manager->submit($urls));
+        // Written in the same callback as the submission, so a rolled back
+        // write neither submits nor leaves the record looking as though it had.
+        $this->afterCommit($model, function () use ($manager, $urls, $setting, $model) {
+            $manager->submit($urls);
+
+            foreach ($setting as $registration) {
+                $registration->applySet($model);
+            }
+        });
     }
 
     /**

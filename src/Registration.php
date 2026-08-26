@@ -4,6 +4,7 @@ namespace EduLazaro\IndexNow;
 
 use Closure;
 use EduLazaro\IndexNow\Support\Value;
+use InvalidArgumentException;
 use Illuminate\Database\Eloquent\Model;
 use LogicException;
 
@@ -27,6 +28,15 @@ class Registration
     /** @var string Stands for "no constraint", so a condition can still match a literal null. */
     public const ANY = "\0indexnow:any";
 
+    /**
+     * Condition types that ask about the record as it stands rather than about
+     * a change. These are the ones a backfill can answer, so they are also the
+     * ones that do not turn a registration into a transition rule.
+     *
+     * @var list<string>
+     */
+    protected const STATE_TYPES = ['predicate', 'holds', 'truthy', 'falsy', 'compare'];
+
     /** @var list<array<string, mixed>> Declared conditions, combined with AND. */
     protected array $conditions = [];
 
@@ -36,6 +46,9 @@ class Registration
 
     /** @var list<string> */
     protected array $ignoring = [];
+
+    /** @var array{attribute: string, value: mixed}|null */
+    protected ?array $sets = null;
 
     protected ?Policy $resolvedPolicy = null;
 
@@ -75,18 +88,29 @@ class Registration
      * The value an attribute has to hold right now. Pass an array to accept
      * any of several values, or a closure to judge the whole record.
      *
-     *     ->when('status', 'published')
+     *     ->when('published')                                  // holds something true
+     *     ->when('status', 'published')                        // holds that value
+     *     ->when('comment_count', '>', 0)                      // compared
      *     ->when(['status' => 'published', 'review' => 'correct'])
      *     ->when(fn (Post $post) => $post->published_at?->isPast())
+     *
+     * Named on its own, an attribute has to hold something true, read the way
+     * PHP reads it: 1 and true pass, 0 and "0" and null and "" do not. That is
+     * the shape a flag column takes, whichever way it reached memory.
+     *
+     * With three arguments it is compared instead of matched. Operators:
+     * =, ==, !=, <>, >, >=, < and <=. Numbers are compared as numbers, however
+     * the driver hands them over, so a count in a string still orders right.
      *
      * A map of attributes is an AND. For several possible values of one
      * attribute, use whenIn().
      *
      * @param string|Closure|array<string, mixed> $attribute
+     * @param mixed $operator An operator when a third argument follows, the expected value otherwise.
      * @param mixed $value
      * @return static
      */
-    public function when(string|Closure|array $attribute, mixed $value = self::ANY): static
+    public function when(string|Closure|array $attribute, mixed $operator = self::ANY, mixed $value = self::ANY): static
     {
         if ($attribute instanceof Closure) {
             $this->conditions[] = ['type' => 'predicate', 'callback' => $attribute];
@@ -94,7 +118,69 @@ class Registration
             return $this;
         }
 
-        return $this->add('holds', $attribute, $value);
+        // Named on its own: nothing to match against, so it is a truth test.
+        if (! is_array($attribute) && $operator === self::ANY) {
+            $this->conditions[] = ['type' => 'truthy', 'attribute' => $attribute];
+
+            return $this;
+        }
+
+        if ($value === self::ANY) {
+            return $this->add('holds', $attribute, $operator);
+        }
+
+        $this->conditions[] = [
+            'type' => 'compare',
+            'attribute' => $attribute,
+            'operator' => $this->operator($operator),
+            'value' => $value,
+        ];
+
+        return $this;
+    }
+
+    /**
+     * The opposite of naming an attribute on its own: it has to hold something
+     * false. Given a value, it has to hold anything but that value.
+     *
+     *     ->whenNot('index_now_sent')
+     *     ->whenNot('status', 'draft')
+     *
+     * @param string $attribute
+     * @param mixed $value
+     * @return static
+     */
+    public function whenNot(string $attribute, mixed $value = self::ANY): static
+    {
+        if ($value === self::ANY) {
+            $this->conditions[] = ['type' => 'falsy', 'attribute' => $attribute];
+
+            return $this;
+        }
+
+        return $this->when($attribute, '!=', $value);
+    }
+
+    /**
+     * Check an operator at declaration time rather than leaving a typo to fail
+     * silently on a write months later.
+     *
+     * @param mixed $operator
+     * @return string
+     */
+    protected function operator(mixed $operator): string
+    {
+        $known = ['=', '==', '!=', '<>', '>', '>=', '<', '<='];
+
+        if (! is_string($operator) || ! in_array($operator, $known, true)) {
+            throw new InvalidArgumentException(sprintf(
+                'Unknown IndexNow operator [%s]. Use one of: %s.',
+                is_string($operator) ? $operator : get_debug_type($operator),
+                implode(', ', $known),
+            ));
+        }
+
+        return $operator;
     }
 
     /**
@@ -306,6 +392,68 @@ class Registration
     }
 
     /**
+     * Write an attribute on the record once its URL has been handed over, so
+     * "already submitted" lives in the database instead of having to be
+     * inferred from a transition landing on exactly the right write.
+     *
+     *     ->whenNot('index_now_sent')
+     *     ->sets('index_now_sent')
+     *
+     * The value defaults to true, which is the flag column case. Pass another
+     * one for anything else, and a closure to build it from the record:
+     *
+     *     ->sets('indexed_at', fn () => now())
+     *     ->sets('index_state', 'submitted')
+     *
+     * Put the same attribute in the conditions, as above, and the record drops
+     * out of the registration the moment it is written: submitted once, ever,
+     * however many times it is saved afterwards. It also makes indexnow:sync
+     * resumable, since each pass only picks up what is left.
+     *
+     * The write is quiet. It has to be: the attribute is part of the conditions,
+     * so a normal save would fire another event, the record would read as having
+     * just left the index, and the URL would go out a second time.
+     *
+     * Writing it means handed over, not accepted by a search engine. The buffer
+     * carries URLs and nothing else, so by the time a submission succeeds or
+     * fails there is no record left to point back at. Listen for
+     * SubmissionFailed if a failure has to undo it.
+     *
+     * @param string $attribute
+     * @param mixed $value
+     * @return static
+     */
+    public function sets(string $attribute, mixed $value = true): static
+    {
+        $this->sets = ['attribute' => $attribute, 'value' => $value];
+
+        return $this;
+    }
+
+    /**
+     * Write what sets() declared, when it declared anything. Quiet, and never
+     * on a record that is no longer there to write to.
+     *
+     * @param Model $model
+     * @return void
+     */
+    public function applySet(Model $model): void
+    {
+        if ($this->sets === null || ! $model->exists) {
+            return;
+        }
+
+        $value = $this->sets['value'];
+
+        $model->setAttribute(
+            $this->sets['attribute'],
+            $value instanceof Closure ? $value($model) : $value,
+        );
+
+        $model->saveQuietly();
+    }
+
+    /**
      * Define which attributes do not count as a content change.
      *
      * @param list<string> $attributes
@@ -371,16 +519,80 @@ class Registration
     public function passes(Model $model): bool
     {
         foreach ($this->conditions as $condition) {
-            if ($condition['type'] === 'predicate' && ! ($condition['callback'])($model)) {
-                return false;
+            if (! in_array($condition['type'], self::STATE_TYPES, true)) {
+                continue;
             }
 
-            if ($condition['type'] === 'holds' && ! $this->valueMatches($model->getAttribute($condition['attribute']), $condition['value'])) {
+            if (! $this->stateHolds($model, $condition)) {
                 return false;
             }
         }
 
         return $this->policy()?->when($model) ?? true;
+    }
+
+    /**
+     * Whether a condition about the record as it stands holds. Shared with
+     * conditionHolds() so a transition rule and a backfill read a condition
+     * exactly the same way.
+     *
+     * @param Model $model
+     * @param array<string, mixed> $condition
+     * @return bool
+     */
+    protected function stateHolds(Model $model, array $condition): bool
+    {
+        $attribute = $condition['attribute'] ?? null;
+
+        return match ($condition['type']) {
+            'predicate' => (bool) ($condition['callback'])($model),
+            'holds' => $this->valueMatches($model->getAttribute($attribute), $condition['value']),
+            'truthy' => (bool) Value::normalise($model->getAttribute($attribute)),
+            'falsy' => ! Value::normalise($model->getAttribute($attribute)),
+            'compare' => $this->compares($model->getAttribute($attribute), $condition['operator'], $condition['value']),
+            default => true,
+        };
+    }
+
+    /**
+     * Whether a value stands in the given relation to another. Numbers are
+     * compared as numbers whatever their PHP type, since a driver may hand a
+     * count over as a string and "9" > "10" would otherwise be true.
+     *
+     * @param mixed $actual
+     * @param string $operator
+     * @param mixed $expected
+     * @return bool
+     */
+    protected function compares(mixed $actual, string $operator, mixed $expected): bool
+    {
+        $actual = Value::normalise($actual);
+        $expected = Value::normalise($expected);
+
+        if ($operator === '=' || $operator === '==') {
+            return Value::matches($actual, $expected);
+        }
+
+        if ($operator === '!=' || $operator === '<>') {
+            return ! Value::matches($actual, $expected);
+        }
+
+        // Ordering something against nothing has no answer, so it is not one.
+        if ($actual === null || $expected === null) {
+            return false;
+        }
+
+        if (is_numeric($actual) && is_numeric($expected)) {
+            $actual = $actual + 0;
+            $expected = $expected + 0;
+        }
+
+        return match ($operator) {
+            '>' => $actual > $expected,
+            '>=' => $actual >= $expected,
+            '<' => $actual < $expected,
+            default => $actual <= $expected,
+        };
     }
 
     /**
@@ -415,7 +627,7 @@ class Registration
     public function hasTransitions(): bool
     {
         foreach ($this->conditions as $condition) {
-            if (! in_array($condition['type'], ['holds', 'predicate'], true)) {
+            if (! in_array($condition['type'], self::STATE_TYPES, true)) {
                 return true;
             }
         }
@@ -435,9 +647,11 @@ class Registration
         $attribute = $condition['attribute'] ?? null;
         $value = $condition['value'] ?? null;
 
+        if (in_array($condition['type'], self::STATE_TYPES, true)) {
+            return $this->stateHolds($change->model, $condition);
+        }
+
         return match ($condition['type']) {
-            'predicate' => (bool) ($condition['callback'])($change->model),
-            'holds' => $this->valueMatches($change->is($attribute), $value),
             'was' => $this->valueMatches($change->was($attribute), $value),
             'changed' => $change->changed(...$condition['attributes']),
             'became' => $this->any($value, fn ($candidate) => $change->became($attribute, $candidate)),
