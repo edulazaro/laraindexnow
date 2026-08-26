@@ -21,6 +21,40 @@ class KeyFileTest extends TestCase
         return array_map('basename', glob(public_path('*.txt')) ?: []);
     }
 
+    public function test_it_writes_the_key_into_the_published_config(): void
+    {
+        $path = config_path('indexnow.php');
+        @mkdir(dirname($path), 0777, true);
+        file_put_contents($path, "<?php\n\nreturn [\n    'key' => 'testkey0123456789abcdef',\n\n    'buffer' => [\n        'key' => 'indexnow:buffer',\n    ],\n];\n");
+
+        $this->artisan('indexnow:key')
+            ->expectsConfirmation('Generate a new one anyway?', 'yes')
+            ->expectsOutputToContain('written to config/indexnow.php')
+            ->assertSuccessful();
+
+        $written = file_get_contents($path);
+
+        // The buffer cache entry uses the same 'key' => spelling further down
+        // and must come out untouched.
+        $this->assertStringContainsString("'key' => 'indexnow:buffer'", $written);
+        $this->assertStringNotContainsString("'key' => 'testkey0123456789abcdef'", $written);
+
+        preg_match("/'key' => '([^']+)',\n/", $written, $m);
+        $this->assertTrue(KeyRepository::isValid($m[1]));
+
+        @unlink($path);
+    }
+
+    public function test_it_leaves_the_config_alone_when_it_is_not_published(): void
+    {
+        @unlink(config_path('indexnow.php'));
+
+        $this->artisan('indexnow:key')
+            ->expectsConfirmation('Generate a new one anyway?', 'yes')
+            ->expectsOutputToContain('vendor:publish --tag=indexnow-config')
+            ->assertSuccessful();
+    }
+
     public function test_it_writes_nothing_without_the_option(): void
     {
         $this->artisan('indexnow:key')

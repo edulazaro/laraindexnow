@@ -37,17 +37,21 @@ php artisan vendor:publish --tag=indexnow-config
 
 ## Getting the key in place
 
-Generate a key:
+Publish the config and generate a key:
 
 ```bash
+php artisan vendor:publish --tag=indexnow-config
 php artisan indexnow:key
 ```
 
-Put it in `config/indexnow.php`:
+The key is written straight into `config/indexnow.php`:
 
 ```php
 'key' => 'ecd5c0c8f2ad4b0e9a0d1f2c3b4a5968',
 ```
+
+Commit that file. If the config has not been published yet, or the key cannot be placed
+without guessing, the command says so and prints the line to add by hand instead.
 
 The key has to be publicly readable at `https://yourdomain.com/{key}.txt`. This package
 serves that route for you, so there is nothing to drop into `public/`.
