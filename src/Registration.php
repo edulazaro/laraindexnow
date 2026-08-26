@@ -6,6 +6,7 @@ use Closure;
 use EduLazaro\IndexNow\Support\Value;
 use InvalidArgumentException;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Routing\Exceptions\UrlGenerationException;
 use LogicException;
 
 /**
@@ -364,7 +365,22 @@ class Registration
             return $url;
         }
 
-        return route($url, $model);
+        // A state of the record can be missing what the route needs: a slug an
+        // observer fills in during the same write, or the state the record held
+        // *before* that write, which the observer resolves to announce the URL
+        // that is going away. Neither names a URL that ever existed, so there is
+        // nothing to submit and null is the honest answer.
+        //
+        // Throwing here would propagate out of the model observer and abort the
+        // caller's save, which is a far worse failure than a missed submission:
+        // announcing a URL is never worth losing the write it was announcing.
+        // A route name that does not exist still throws, because that is a
+        // configuration mistake rather than a record without a URL.
+        try {
+            return route($url, $model);
+        } catch (UrlGenerationException) {
+            return null;
+        }
     }
 
     /**

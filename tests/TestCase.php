@@ -29,7 +29,7 @@ abstract class TestCase extends Orchestra
     {
         Schema::create('posts', function (Blueprint $table) {
             $table->id();
-            $table->string('slug');
+            $table->string('slug')->nullable();
             $table->string('status')->default('draft');
             $table->boolean('published')->default(false);
             $table->string('review')->nullable();

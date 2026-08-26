@@ -13,6 +13,11 @@ class Post extends Model
 
     protected $guarded = [];
 
+    public function getRouteKeyName(): string
+    {
+        return 'slug';
+    }
+
     public function url(): string
     {
         return 'https://example.com/blog/' . $this->slug;
