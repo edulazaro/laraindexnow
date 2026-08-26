@@ -37,15 +37,27 @@ class KeyCommand extends Command
         $key = KeyRepository::generate($length);
 
         $this->newLine();
-        $this->line('  <fg=green;options=bold>Key generated.</> Add it to config/indexnow.php:');
-        $this->newLine();
 
-        if ($this->option('host')) {
-            $this->line("      'keys' => [");
-            $this->line("          '{$host}' => '{$key}',");
-            $this->line('      ],');
-        } else {
+        // A key nobody configured does nothing at all, and the key file route
+        // would 404 on top of it, so writing the config is the command's job
+        // rather than a line to copy by hand.
+        $written = $this->option('host') ? false : $this->writeConfig($existing, $key);
+
+        if ($written) {
+            $this->line("  <fg=green;options=bold>Key generated</> and written to config/indexnow.php:");
+            $this->newLine();
             $this->line("      'key' => '{$key}',");
+        } else {
+            $this->line('  <fg=green;options=bold>Key generated.</> Add it to config/indexnow.php:');
+            $this->newLine();
+
+            if ($this->option('host')) {
+                $this->line("      'keys' => [");
+                $this->line("          '{$host}' => '{$key}',");
+                $this->line('      ],');
+            } else {
+                $this->line("      'key' => '{$key}',");
+            }
         }
 
         $this->newLine();
@@ -64,6 +76,57 @@ class KeyCommand extends Command
         $this->newLine();
 
         return self::SUCCESS;
+    }
+
+    /**
+     * Write the key into the published config file.
+     *
+     * The value is matched exactly, either the `null` it ships as or the key
+     * that is configured right now, rather than by looking for `'key' =>`:
+     * that string appears again further down under `buffer`, and a loose match
+     * would rename the cache entry instead.
+     *
+     * @param string|null $existing The key configured before this one, if any.
+     * @param string $key
+     * @return bool Whether the file was written.
+     */
+    protected function writeConfig(?string $existing, string $key): bool
+    {
+        $path = config_path('indexnow.php');
+
+        if (! is_file($path)) {
+            $this->warn('  config/indexnow.php is not there yet. Publish it first:');
+            $this->line('      php artisan vendor:publish --tag=indexnow-config');
+            $this->newLine();
+
+            return false;
+        }
+
+        $contents = (string) @file_get_contents($path);
+        $target = $existing === null ? "'key' => null" : "'key' => '{$existing}'";
+
+        if (substr_count($contents, $target) !== 1) {
+            $this->warn('  Could not find a single place to write the key in config/indexnow.php,');
+            $this->line('  so it was left alone. Set it by hand:');
+            $this->newLine();
+
+            return false;
+        }
+
+        $contents = str_replace($target, "'key' => '{$key}'", $contents);
+
+        if (@file_put_contents($path, $contents) === false) {
+            $this->error('  Could not write ' . $path . '. Check the permissions.');
+            $this->newLine();
+
+            return false;
+        }
+
+        // A cached config would keep serving the old key, and on a fresh install
+        // there is no key to serve at all.
+        $this->callSilently('config:clear');
+
+        return true;
     }
 
     /**
