@@ -1,0 +1,51 @@
+{
+    "name": "edulazaro/laravel-indexnow",
+    "description": "IndexNow for Laravel: submit changed URLs to Bing, Yandex, Seznam and Naver automatically from your Eloquent models, with buffering, deduplication and multi-host key management.",
+    "license": "MIT",
+    "type": "library",
+    "keywords": [
+        "laravel",
+        "indexnow",
+        "seo",
+        "bing",
+        "yandex",
+        "indexing",
+        "search"
+    ],
+    "require": {
+        "php": "^8.2",
+        "laravel/framework": ">=10.0"
+    },
+    "autoload": {
+        "psr-4": {
+            "EduLazaro\\IndexNow\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "EduLazaro\\IndexNow\\Tests\\": "tests/"
+        }
+    },
+    "authors": [
+        {
+            "name": "Edu Lazaro",
+            "email": "edu@edulazaro.com"
+        }
+    ],
+    "extra": {
+        "laravel": {
+            "providers": [
+                "EduLazaro\\IndexNow\\IndexNowServiceProvider"
+            ],
+            "aliases": {
+                "IndexNow": "EduLazaro\\IndexNow\\Facades\\IndexNow"
+            }
+        }
+    },
+    "require-dev": {
+        "phpunit/phpunit": "^11.0",
+        "orchestra/testbench": "^10.0"
+    },
+    "minimum-stability": "dev",
+    "prefer-stable": true
+}

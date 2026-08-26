@@ -1,0 +1,421 @@
+<?php
+
+namespace EduLazaro\IndexNow;
+
+use Closure;
+use EduLazaro\IndexNow\Contracts\SubmissionLogger;
+use EduLazaro\IndexNow\Contracts\Submitter;
+use EduLazaro\IndexNow\Events\SubmissionFailed;
+use EduLazaro\IndexNow\Events\UrlsSubmitted;
+use EduLazaro\IndexNow\Exceptions\RetryableSubmissionException;
+use EduLazaro\IndexNow\Jobs\FlushBuffer;
+use EduLazaro\IndexNow\Jobs\SubmitUrls;
+use EduLazaro\IndexNow\Observers\IndexNowObserver;
+use EduLazaro\IndexNow\Submitters\FakeSubmitter;
+use EduLazaro\IndexNow\Support\Dedupe;
+use EduLazaro\IndexNow\Support\UrlBuffer;
+use Illuminate\Contracts\Cache\Repository as CacheRepository;
+use Illuminate\Contracts\Foundation\Application;
+use Illuminate\Database\Eloquent\Model;
+
+class IndexNowManager
+{
+    /** @var array<class-string<Model>, Registration> */
+    protected array $registrations = [];
+
+    protected bool $paused = false;
+
+    protected bool $faking = false;
+
+    public function __construct(protected Application $app)
+    {
+    }
+
+    /**
+     * Declare how a model maps onto URLs, and start observing it.
+     *
+     * Calling this twice for the same model returns the existing registration
+     * instead of adding a second observer, which would double every submission.
+     *
+     * @param class-string<Model> $model
+     * @param class-string<Policy>|null $policy
+     */
+    public function track(string $model, ?string $policy = null): Registration
+    {
+        if (isset($this->registrations[$model])) {
+            return $this->registrations[$model];
+        }
+
+        $model::observe(IndexNowObserver::class);
+
+        return $this->registrations[$model] = new Registration($model, $policy);
+    }
+
+    /**
+     * Walks up the class hierarchy so a subclass of a tracked model is still
+     * covered instead of falling through silently.
+     *
+     * @param Model|class-string<Model> $model
+     */
+    public function registrationFor(Model|string $model): ?Registration
+    {
+        $class = is_object($model) ? $model::class : $model;
+
+        for ($current = $class; $current !== false; $current = get_parent_class($current)) {
+            if (isset($this->registrations[$current])) {
+                return $this->registrations[$current];
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * @return array<class-string<Model>, Registration>
+     */
+    public function registrations(): array
+    {
+        return $this->registrations;
+    }
+
+    /**
+     * Submit URLs honouring the configured strategy: buffered and queued by
+     * default, inline when the queue is disabled.
+     *
+     * @param string|list<string> $urls
+     */
+    public function submit(string|array $urls): void
+    {
+        $urls = $this->prepare($urls);
+
+        if ($urls === []) {
+            return;
+        }
+
+        if (! $this->queueEnabled()) {
+            $this->sendInline($urls);
+
+            return;
+        }
+
+        $buffered = $this->buffer()->push($urls);
+
+        $this->scheduleFlush(immediate: $buffered >= $this->maxUrls());
+    }
+
+    /**
+     * Submit right now and hand back what the endpoint answered.
+     *
+     * @param string|list<string> $urls
+     * @return list<SubmissionResult>
+     */
+    public function submitNow(string|array $urls, bool $force = false): array
+    {
+        $urls = $this->prepare($urls, $force);
+
+        if ($urls === []) {
+            return [];
+        }
+
+        return $this->sendInline($urls);
+    }
+
+    /**
+     * Resolve a model's URL through its registration and submit it.
+     */
+    public function submitModel(Model $model): void
+    {
+        $registration = $this->registrationFor($model);
+
+        if (! $registration) {
+            return;
+        }
+
+        $urls = array_merge(
+            array_filter([$registration->urlFor($model)]),
+            $registration->affectedUrls($model),
+        );
+
+        $this->submit($urls);
+    }
+
+    /**
+     * Hand whatever is buffered to the queue.
+     */
+    public function flush(): int
+    {
+        $urls = $this->dedupe()->filter($this->buffer()->pull());
+
+        if ($urls === []) {
+            return 0;
+        }
+
+        if (! $this->queueEnabled()) {
+            $this->sendInline($urls);
+
+            return count($urls);
+        }
+
+        foreach ($this->batches($urls) as [$host, $chunk]) {
+            $this->dispatch(new SubmitUrls($host, $chunk));
+        }
+
+        return count($urls);
+    }
+
+    /**
+     * Send whatever is buffered without going through the queue.
+     *
+     * @return list<SubmissionResult>
+     */
+    public function flushNow(): array
+    {
+        $urls = $this->dedupe()->filter($this->buffer()->pull());
+
+        return $urls === [] ? [] : $this->sendInline($urls);
+    }
+
+    /**
+     * One request. This is what the queued job calls, so a retryable failure
+     * bubbles up with the payload intact and the queue retries it.
+     */
+    public function sendBatch(string $host, array $urls): SubmissionResult
+    {
+        try {
+            $result = $this->submitter()->submit($host, $urls);
+        } catch (RetryableSubmissionException $exception) {
+            $failure = SubmissionResult::failure($host, $urls, null, $exception->getMessage());
+
+            $this->logger()->record($failure);
+
+            event(new SubmissionFailed($failure, $exception));
+
+            throw $exception;
+        }
+
+        $this->logger()->record($result);
+
+        if ($result->successful) {
+            $this->dedupe()->mark($result->urls);
+
+            event(new UrlsSubmitted($result));
+        } elseif ($result->failed()) {
+            event(new SubmissionFailed($result));
+        }
+
+        return $result;
+    }
+
+    /**
+     * Run a callback with every submission suppressed. For imports, seeders
+     * and backfills that would otherwise flood the endpoint.
+     */
+    public function withoutSubmissions(Closure $callback): mixed
+    {
+        $previous = $this->paused;
+
+        $this->paused = true;
+
+        try {
+            return $callback();
+        } finally {
+            $this->paused = $previous;
+        }
+    }
+
+    public function paused(): bool
+    {
+        return $this->paused;
+    }
+
+    public function enabled(): bool
+    {
+        if (! $this->config('enabled', true)) {
+            return false;
+        }
+
+        $environments = (array) $this->config('environments', ['production']);
+
+        return $environments === [] || $this->app->environment($environments);
+    }
+
+    /**
+     * Swap the transport for a recording double and stop queueing, so tests
+     * can assert on what would have been submitted.
+     */
+    public function fake(): FakeSubmitter
+    {
+        $fake = new FakeSubmitter();
+
+        $this->app->instance(Submitter::class, $fake);
+
+        $this->faking = true;
+
+        return $fake;
+    }
+
+    public function keys(): KeyRepository
+    {
+        return $this->app->make(KeyRepository::class);
+    }
+
+    public function buffer(): UrlBuffer
+    {
+        return $this->app->make(UrlBuffer::class);
+    }
+
+    public function dedupe(): Dedupe
+    {
+        return $this->app->make(Dedupe::class);
+    }
+
+    public function submitter(): Submitter
+    {
+        return $this->app->make(Submitter::class);
+    }
+
+    public function logger(): SubmissionLogger
+    {
+        return $this->app->make(SubmissionLogger::class);
+    }
+
+    /**
+     * Normalise, validate and filter a set of URLs before anything is sent.
+     *
+     * @param string|list<string> $urls
+     * @return list<string>
+     */
+    protected function prepare(string|array $urls, bool $force = false): array
+    {
+        if (! $this->enabled() || $this->paused) {
+            return [];
+        }
+
+        $candidates = array_values(array_unique(array_filter(array_map(
+            static fn ($url) => is_string($url) ? trim($url) : null,
+            (array) $urls,
+        ))));
+
+        $keys = $this->keys();
+        $valid = [];
+
+        foreach ($candidates as $url) {
+            $parts = parse_url($url);
+
+            if (! is_array($parts) || empty($parts['host'])) {
+                continue;
+            }
+
+            if (! in_array(strtolower($parts['scheme'] ?? ''), ['http', 'https'], true)) {
+                continue;
+            }
+
+            if (! $keys->allows($parts['host'])) {
+                continue;
+            }
+
+            $valid[] = $url;
+        }
+
+        return $force ? $valid : $this->dedupe()->filter($valid);
+    }
+
+    /**
+     * @param list<string> $urls
+     * @return list<SubmissionResult>
+     */
+    protected function sendInline(array $urls): array
+    {
+        $results = [];
+
+        foreach ($this->batches($urls) as [$host, $chunk]) {
+            $results[] = $this->sendBatch($host, $chunk);
+        }
+
+        return $results;
+    }
+
+    /**
+     * Group by host and chunk to the protocol limit of 10000 URLs per request.
+     *
+     * @param list<string> $urls
+     * @return list<array{0: string, 1: list<string>}>
+     */
+    protected function batches(array $urls): array
+    {
+        $grouped = [];
+
+        foreach ($urls as $url) {
+            $host = strtolower((string) parse_url($url, PHP_URL_HOST));
+
+            if ($host === '') {
+                continue;
+            }
+
+            $grouped[$host][] = $url;
+        }
+
+        $batches = [];
+
+        foreach ($grouped as $host => $hostUrls) {
+            foreach (array_chunk($hostUrls, 10000) as $chunk) {
+                $batches[] = [$host, array_values($chunk)];
+            }
+        }
+
+        return $batches;
+    }
+
+    /**
+     * Exactly one flush job per window. The marker is atomic, so a burst of
+     * events does not queue a burst of jobs.
+     */
+    protected function scheduleFlush(bool $immediate = false): void
+    {
+        $marker = $this->config('buffer.key', 'indexnow:buffer') . ':scheduled';
+        $delay = max((int) $this->config('buffer.delay', 60), 0);
+
+        if ($immediate) {
+            $this->cache()->forget($marker);
+
+            $this->dispatch(new FlushBuffer());
+
+            return;
+        }
+
+        if ($this->cache()->add($marker, true, max($delay, 1))) {
+            $this->dispatch(new FlushBuffer(), $delay);
+        }
+    }
+
+    protected function dispatch(object $job, int $delay = 0): void
+    {
+        $pending = dispatch($job)
+            ->onConnection($this->config('queue.connection'))
+            ->onQueue($this->config('queue.queue'));
+
+        if ($delay > 0) {
+            $pending->delay($delay);
+        }
+    }
+
+    protected function queueEnabled(): bool
+    {
+        return ! $this->faking && (bool) $this->config('queue.enabled', true);
+    }
+
+    protected function maxUrls(): int
+    {
+        return max((int) $this->config('buffer.max_urls', 10000), 1);
+    }
+
+    protected function cache(): CacheRepository
+    {
+        return $this->app->make('cache')->store($this->config('buffer.store'));
+    }
+
+    protected function config(string $key, mixed $default = null): mixed
+    {
+        return $this->app->make('config')->get('indexnow.' . $key, $default);
+    }
+}

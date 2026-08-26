@@ -1,0 +1,28 @@
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    public function up(): void
+    {
+        Schema::create(config('indexnow.table', 'indexnow_submissions'), function (Blueprint $table) {
+            $table->id();
+            $table->string('host')->index();
+            $table->unsignedInteger('url_count')->default(0);
+            $table->json('urls');
+            $table->unsignedSmallInteger('status')->nullable();
+            $table->boolean('successful')->default(false);
+            $table->boolean('skipped')->default(false);
+            $table->text('message')->nullable();
+            $table->timestamp('created_at')->nullable()->index();
+        });
+    }
+
+    public function down(): void
+    {
+        Schema::dropIfExists(config('indexnow.table', 'indexnow_submissions'));
+    }
+};

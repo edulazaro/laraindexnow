@@ -1,0 +1,27 @@
+<?php
+
+namespace EduLazaro\IndexNow\Http\Controllers;
+
+use EduLazaro\IndexNow\KeyRepository;
+use Illuminate\Http\Request;
+use Illuminate\Http\Response;
+
+/**
+ * Serves https://{host}/{key}.txt so the key does not have to be dropped into
+ * the public directory by hand, and so multi domain applications can answer
+ * with a different key per host.
+ */
+class KeyFileController
+{
+    public function __invoke(Request $request, string $key, KeyRepository $keys): Response
+    {
+        $expected = $keys->forHost($request->getHost());
+
+        abort_if(! $expected || ! hash_equals($expected, $key), 404);
+
+        return response($expected, 200, [
+            'Content-Type' => 'text/plain; charset=utf-8',
+            'Cache-Control' => 'public, max-age=3600',
+        ]);
+    }
+}

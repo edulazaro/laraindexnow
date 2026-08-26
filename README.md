@@ -1,0 +1,285 @@
+![IndexNow for Laravel](art/banner.png)
+
+# IndexNow for Laravel
+
+<p align="center">
+    <a href="https://github.com/edulazaro/laravel-indexnow/actions/workflows/tests.yml"><img src="https://github.com/edulazaro/laravel-indexnow/actions/workflows/tests.yml/badge.svg" alt="Tests"></a>
+    <a href="https://packagist.org/packages/edulazaro/laravel-indexnow"><img src="https://img.shields.io/packagist/v/edulazaro/laravel-indexnow" alt="Latest Stable Version"></a>
+    <a href="https://packagist.org/packages/edulazaro/laravel-indexnow"><img src="https://img.shields.io/packagist/dt/edulazaro/laravel-indexnow" alt="Total Downloads"></a>
+    <a href="https://packagist.org/packages/edulazaro/laravel-indexnow"><img src="https://img.shields.io/packagist/php-v/edulazaro/laravel-indexnow" alt="PHP Version"></a>
+    <a href="https://github.com/edulazaro/laravel-indexnow/blob/main/LICENSE.md"><img src="https://img.shields.io/packagist/l/edulazaro/laravel-indexnow" alt="License"></a>
+</p>
+
+Tell search engines a URL changed, the moment it changes.
+
+IndexNow is a small protocol: you publish a key file on your domain, then POST the URLs
+that changed. Bing, Yandex, Seznam and Naver consume it, and one submission to the shared
+endpoint reaches all of them. **Google does not participate**, so this complements your
+sitemap, it does not replace it.
+
+This package wires the protocol into Eloquent, so publishing a post submits its URL and
+unpublishing it submits the URL again, which is the part most implementations miss.
+
+```php
+IndexNow::track(Post::class)
+    ->url(fn (Post $post) => route('blog.show', $post->slug))
+    ->when(fn (Post $post) => $post->status === PostStatus::Published);
+```
+
+That is the whole integration. No trait, no interface, nothing added to the model.
+
+## Installation
+
+```bash
+composer require edulazaro/laravel-indexnow
+php artisan vendor:publish --tag=indexnow-config
+```
+
+## Getting the key in place
+
+Generate a key:
+
+```bash
+php artisan indexnow:key
+```
+
+Put it in `config/indexnow.php`:
+
+```php
+'key' => 'ecd5c0c8f2ad4b0e9a0d1f2c3b4a5968',
+```
+
+The key has to be publicly readable at `https://yourdomain.com/{key}.txt`. This package
+serves that route for you, so there is nothing to drop into `public/`. Confirm it works
+before you rely on it:
+
+```bash
+php artisan indexnow:verify
+```
+
+An unreachable key file is the reason behind almost every `403` from the endpoint, and the
+endpoint itself tells you nothing useful about which half failed.
+
+## Tracking models
+
+Register your models in a service provider. A dedicated one keeps them together:
+
+```php
+// app/Providers/IndexNowServiceProvider.php
+
+public function boot(): void
+{
+    IndexNow::track(Post::class)
+        ->url(fn (Post $post) => route('blog.show', $post->slug))
+        ->when(fn (Post $post) => $post->status === PostStatus::Published && $post->published_at?->isPast())
+        ->ignoring(['views', 'last_viewed_at'])
+        ->affects(fn (Post $post) => [route('blog.index')]);
+}
+```
+
+| Method | Purpose |
+| --- | --- |
+| `url()` | The canonical URL of the record. Return `null` and it is never submitted. |
+| `when()` | Whether the record belongs in a search index. Defaults to always. |
+| `ignoring()` | Attributes whose change is not a content change. |
+| `affects()` | Other URLs this write left out of date. |
+
+`track()` registers the observer for you and is safe to call twice: the second call returns
+the same registration instead of adding a second observer.
+
+### Policy classes
+
+When the rules grow, or you want them testable on their own:
+
+```php
+use EduLazaro\IndexNow\Policy;
+
+class PostIndexNow extends Policy
+{
+    public function url(Model $post): ?string
+    {
+        return route('blog.show', $post->slug);
+    }
+
+    public function when(Model $post): bool
+    {
+        return $post->status === PostStatus::Published;
+    }
+}
+```
+
+```php
+IndexNow::track(Post::class, PostIndexNow::class);
+```
+
+Only `url()` is required.
+
+## What actually triggers a submission
+
+The question is never "is this indexable now", it is "did its presence in the index change".
+A record leaving the index matters as much as one entering it: the URL now 404s and the
+engines should be told to look.
+
+| Before | After | Submitted |
+| --- | --- | --- |
+| draft | draft | no |
+| draft | published | yes, it entered the index |
+| published | published, content changed | yes |
+| published | published, only `views` changed | no |
+| published | draft | **yes**, it left the index |
+| published | deleted | **yes** |
+| draft | deleted | no |
+| slug changed | | yes, both the old and the new URL |
+
+Four Eloquent events are observed: `created`, `updated`, `deleted` and `restored`. `saved`
+is deliberately not one of them, it fires alongside `created` and `updated` and would double
+every submission. Neither is `forceDeleted`, which arrives after `deleted` already fired for
+the same removal.
+
+Submissions are held until the surrounding transaction commits, so a rolled back write never
+reaches a search engine.
+
+### The gap you need to know about
+
+**Eloquent events do not fire for query builder writes.** This publishes a hundred posts and
+IndexNow hears about none of them:
+
+```php
+Post::where('status', 'draft')->update(['status' => 'published']);
+```
+
+The same is true of `delete()` on a query, `insert()` and `upsert()`. No package can
+intercept those. That is what `indexnow:sync` is for:
+
+```bash
+php artisan indexnow:sync Post
+```
+
+It walks the table, evaluates the same `when()` condition the observer uses, and submits
+everything that qualifies. Use `--dry-run` first.
+
+## Submitting by hand
+
+```php
+IndexNow::submit('https://example.com/page');        // buffered, sent by the queue
+IndexNow::submit([$urlOne, $urlTwo]);
+
+IndexNow::submitNow($url);                           // sent inline, returns the results
+IndexNow::submitModel($post);                        // resolves the URL from the registration
+```
+
+And when you are importing, seeding or backfilling:
+
+```php
+IndexNow::withoutSubmissions(function () {
+    Post::factory()->count(50_000)->create();
+});
+```
+
+## Buffering, queueing and deduplication
+
+Model events do not send HTTP requests. They push URLs into a cache backed buffer and
+schedule one delayed job to drain it, so saving a hundred rows produces one request rather
+than a hundred. Exactly one flush job exists per window, no matter how many events arrive.
+
+The same URL is not submitted twice within the deduplication window. Editing a post five
+times in ten minutes is one submission. **Keep that window short** (the default is an hour).
+It is an anti-bounce measure, not a record of what is already indexed, and a long window
+swallows real edits: publish at 09:00 with a 24 hour window and the correction you make at
+15:00 never goes out.
+
+Retries live on the job, not on the transport. A `429` is released with the endpoint's own
+`Retry-After`; a `5xx` or a connection failure backs off at 1, 5 and 15 minutes. A rejected
+key or a malformed URL is never retried, because retrying will not fix it.
+
+## Several domains from one application
+
+Map a key per host:
+
+```php
+'keys' => [
+    'example.com' => 'ecd5c0c8f2ad4b0e9a0d1f2c3b4a5968',
+    'example.org' => '5f3a9d7e1b2c4a6d8e0f1a2b3c4d5e6f',
+],
+```
+
+The key file route answers with the right key for whichever host was requested, submissions
+are grouped per host before being sent, and URLs whose host is not configured are dropped
+rather than submitted against the wrong key. `indexnow:verify` checks every host at once.
+
+## Commands
+
+| Command | |
+| --- | --- |
+| `indexnow:key` | Generate a key and show where it has to be published |
+| `indexnow:verify` | Check the key file is publicly readable and correct |
+| `indexnow:submit {url*}` | Submit URLs by hand, inline by default |
+| `indexnow:sync {model}` | Submit every indexable record of a tracked model |
+| `indexnow:flush` | Send whatever is waiting in the buffer |
+| `indexnow:models` | List the tracked models |
+
+Commands send inline by default, because when you run one you want the status code on
+screen, not a queued job. Pass `--queue` for the opposite.
+
+## Testing
+
+```php
+$fake = IndexNow::fake();
+
+$post->update(['status' => 'published']);
+
+$fake->assertSubmitted(route('blog.show', $post->slug));
+$fake->assertSubmittedCount(2);
+$fake->assertNothingSubmitted();
+```
+
+`fake()` swaps the transport and bypasses the queue, so assertions work without a worker.
+
+## Not submitting from your laptop
+
+Submissions only happen in the environments listed in the config, `production` by default.
+This is the guard that stops a development machine from asking search engines to crawl URLs
+that only resolve locally, and it is the first thing to check when nothing is going out.
+
+For a staging machine that should exercise the whole path without talking to the endpoint,
+set `driver` to `null` and `log` to `log`.
+
+To stop submissions in production without deploying, set `INDEXNOW_ENABLED=false` and clear
+the config cache. That is the only setting this package reads from the environment: it is an
+operational kill switch, not configuration.
+
+## Configuration
+
+Everything lives in `config/indexnow.php` and is documented there. The settings worth
+knowing about:
+
+| Key | Default | |
+| --- | --- | --- |
+| `enabled` | `true` | Master switch, the only setting reading `.env` (`INDEXNOW_ENABLED`) |
+| `environments` | `['production']` | Where submissions may happen |
+| `driver` | `'http'` | `http` or `null` |
+| `key` / `keys` | `null` / `[]` | Single key, or one per host |
+| `hosts` | `[]` | Allowed hosts, derived from the keys when empty |
+| `queue.enabled` | `true` | Buffer and queue, or send inline |
+| `buffer.delay` | `60` | Seconds before the buffer is drained |
+| `dedupe.ttl` | `3600` | Deduplication window in seconds |
+| `log` | `'null'` | `null`, `log` or `database` |
+
+Set `log` to `database` and publish the migration to keep a record of every request:
+
+```bash
+php artisan vendor:publish --tag=indexnow-migrations
+php artisan migrate
+```
+
+One row per request rather than per URL, so a flush of ten thousand URLs does not write ten
+thousand rows.
+
+## Events
+
+`UrlsSubmitted` and `SubmissionFailed`, both carrying the `SubmissionResult` with the host,
+the URLs, the status code and a message written to be read by a human.
+
+## License
+
+MIT.
