@@ -27,7 +27,10 @@ class KeyFileController
 
         abort_if(! $expected || ! hash_equals($expected, $key), 404);
 
-        return response($expected, 200, [
+        // Built directly rather than through the response() helper: that helper
+        // resolves the ResponseFactory, which drags in the Redirector and the
+        // session store. A static text file has no business booting any of it.
+        return new Response($expected, 200, [
             'Content-Type' => 'text/plain; charset=utf-8',
             'Cache-Control' => 'public, max-age=3600',
         ]);
