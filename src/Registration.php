@@ -3,6 +3,7 @@
 namespace EduLazaro\IndexNow;
 
 use Closure;
+use EduLazaro\IndexNow\Support\Value;
 use Illuminate\Database\Eloquent\Model;
 use LogicException;
 
@@ -468,7 +469,8 @@ class Registration
 
     /**
      * Whether an attribute matches an expected value, where an array of values
-     * means any of them and ANY means no constraint at all.
+     * means any of them and ANY means no constraint at all. Comparison is
+     * strict, bar the boolean case Value handles.
      *
      * @param mixed $actual
      * @param mixed $expected
@@ -480,11 +482,7 @@ class Registration
             return true;
         }
 
-        $actual = $actual instanceof \BackedEnum ? $actual->value : $actual;
-
-        return $this->any($expected, function ($candidate) use ($actual) {
-            return $actual === ($candidate instanceof \BackedEnum ? $candidate->value : $candidate);
-        });
+        return $this->any($expected, fn ($candidate) => Value::matches($actual, $candidate));
     }
 
     /**

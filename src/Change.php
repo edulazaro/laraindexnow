@@ -2,7 +2,7 @@
 
 namespace EduLazaro\IndexNow;
 
-use BackedEnum;
+use EduLazaro\IndexNow\Support\Value;
 use Illuminate\Database\Eloquent\Model;
 
 /**
@@ -77,7 +77,7 @@ final class Change
         }
 
         foreach ($attributes as $attribute) {
-            if ($this->normalise($this->was($attribute)) !== $this->normalise($this->is($attribute))) {
+            if (! Value::matches($this->was($attribute), $this->is($attribute))) {
                 return true;
             }
         }
@@ -102,15 +102,13 @@ final class Change
      */
     public function became(string $attribute, mixed $to, mixed $from = null): bool
     {
-        if ($this->normalise($this->is($attribute)) !== $this->normalise($to)) {
+        if (! Value::matches($this->is($attribute), $to)) {
             return false;
         }
 
-        $previous = $this->normalise($this->was($attribute));
-
         return $from === null
-            ? $previous !== $this->normalise($to)
-            : $previous === $this->normalise($from);
+            ? ! Value::matches($this->was($attribute), $to)
+            : Value::matches($this->was($attribute), $from);
     }
 
     /**
@@ -122,8 +120,8 @@ final class Change
      */
     public function left(string $attribute, mixed $from): bool
     {
-        return $this->normalise($this->was($attribute)) === $this->normalise($from)
-            && $this->normalise($this->is($attribute)) !== $this->normalise($from);
+        return Value::matches($this->was($attribute), $from)
+            && ! Value::matches($this->is($attribute), $from);
     }
 
     /**
@@ -136,7 +134,7 @@ final class Change
      */
     public function holds(string $attribute, mixed $value): bool
     {
-        return $this->normalise($this->is($attribute)) === $this->normalise($value);
+        return Value::matches($this->is($attribute), $value);
     }
 
     /**
@@ -148,7 +146,7 @@ final class Change
      */
     public function held(string $attribute, mixed $value): bool
     {
-        return $this->normalise($this->was($attribute)) === $this->normalise($value);
+        return Value::matches($this->was($attribute), $value);
     }
 
     /**
@@ -191,14 +189,4 @@ final class Change
         return $this->event === self::RESTORED;
     }
 
-    /**
-     * Unwrap backed enums so a cast attribute compares against a plain value.
-     *
-     * @param mixed $value
-     * @return mixed
-     */
-    protected function normalise(mixed $value): mixed
-    {
-        return $value instanceof BackedEnum ? $value->value : $value;
-    }
 }
