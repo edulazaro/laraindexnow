@@ -3,11 +3,11 @@
 # IndexNow for Laravel
 
 <p align="center">
-    <a href="https://github.com/edulazaro/laravel-indexnow/actions/workflows/tests.yml"><img src="https://github.com/edulazaro/laravel-indexnow/actions/workflows/tests.yml/badge.svg" alt="Tests"></a>
-    <a href="https://packagist.org/packages/edulazaro/laravel-indexnow"><img src="https://img.shields.io/packagist/v/edulazaro/laravel-indexnow" alt="Latest Stable Version"></a>
-    <a href="https://packagist.org/packages/edulazaro/laravel-indexnow"><img src="https://img.shields.io/packagist/dt/edulazaro/laravel-indexnow" alt="Total Downloads"></a>
-    <a href="https://packagist.org/packages/edulazaro/laravel-indexnow"><img src="https://img.shields.io/packagist/php-v/edulazaro/laravel-indexnow" alt="PHP Version"></a>
-    <a href="https://github.com/edulazaro/laravel-indexnow/blob/main/LICENSE.md"><img src="https://img.shields.io/packagist/l/edulazaro/laravel-indexnow" alt="License"></a>
+    <a href="https://github.com/edulazaro/laraindexnow/actions/workflows/tests.yml"><img src="https://github.com/edulazaro/laraindexnow/actions/workflows/tests.yml/badge.svg" alt="Tests"></a>
+    <a href="https://packagist.org/packages/edulazaro/laraindexnow"><img src="https://img.shields.io/packagist/v/edulazaro/laraindexnow" alt="Latest Stable Version"></a>
+    <a href="https://packagist.org/packages/edulazaro/laraindexnow"><img src="https://img.shields.io/packagist/dt/edulazaro/laraindexnow" alt="Total Downloads"></a>
+    <a href="https://packagist.org/packages/edulazaro/laraindexnow"><img src="https://img.shields.io/packagist/php-v/edulazaro/laraindexnow" alt="PHP Version"></a>
+    <a href="https://github.com/edulazaro/laraindexnow/blob/main/LICENSE.md"><img src="https://img.shields.io/packagist/l/edulazaro/laraindexnow" alt="License"></a>
 </p>
 
 Tell search engines a URL changed, the moment it changes.
@@ -31,7 +31,7 @@ That is the whole integration. No trait, no interface, nothing added to the mode
 ## Installation
 
 ```bash
-composer require edulazaro/laravel-indexnow
+composer require edulazaro/laraindexnow
 php artisan vendor:publish --tag=indexnow-config
 ```
 

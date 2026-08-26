@@ -1,6 +1,6 @@
 {
-    "name": "edulazaro/laravel-indexnow",
-    "description": "IndexNow for Laravel: submit changed URLs to Bing, Yandex, Seznam and Naver automatically from your Eloquent models, with buffering, deduplication and multi-host key management.",
+    "name": "edulazaro/laraindexnow",
+    "description": "Submit changed URLs to Bing, Yandex, Seznam and Naver automatically from your Eloquent models. IndexNow for Laravel.",
     "license": "MIT",
     "type": "library",
     "keywords": [
