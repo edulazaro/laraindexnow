@@ -79,13 +79,23 @@ return [
     | The key must be publicly readable at https://{host}/{key}.txt. The
     | package serves that file for you, see `serve_key_file` below.
     |
+    | `indexnow:key` writes INDEXNOW_KEY to your .env when there is one, and
+    | falls back to writing the value here when there is not. Either place
+    | works. Worth knowing before you choose: unlike most keys this one is
+    | public by design, since it is published as a text file, and it has to
+    | match a file that lives in the repository. Keeping both in version
+    | control means they cannot drift apart and a deploy needs nothing else;
+    | keeping it in .env means a server that misses the variable serves a key
+    | file that no longer matches, and nothing says so until a submission is
+    | rejected.
+    |
     */
 
     'keys' => [
         // 'example.com' => 'ecd5c0c8f2ad4b0e9a0d1f2c3b4a5968',
     ],
 
-    'key' => null,
+    'key' => env('INDEXNOW_KEY'),
 
     /*
     |--------------------------------------------------------------------------

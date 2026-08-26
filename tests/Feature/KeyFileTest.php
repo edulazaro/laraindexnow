@@ -25,7 +25,7 @@ class KeyFileTest extends TestCase
     {
         $path = config_path('indexnow.php');
         @mkdir(dirname($path), 0777, true);
-        file_put_contents($path, "<?php\n\nreturn [\n    'key' => 'testkey0123456789abcdef',\n\n    'buffer' => [\n        'key' => 'indexnow:buffer',\n    ],\n];\n");
+        file_put_contents($path, "<?php\n\nreturn [\n    'key' => env('INDEXNOW_KEY'),\n\n    'buffer' => [\n        'key' => 'indexnow:buffer',\n    ],\n];\n");
 
         $this->artisan('indexnow:key')
             ->expectsConfirmation('Generate a new one anyway?', 'yes')
@@ -37,7 +37,7 @@ class KeyFileTest extends TestCase
         // The buffer cache entry uses the same 'key' => spelling further down
         // and must come out untouched.
         $this->assertStringContainsString("'key' => 'indexnow:buffer'", $written);
-        $this->assertStringNotContainsString("'key' => 'testkey0123456789abcdef'", $written);
+        $this->assertStringNotContainsString("env('INDEXNOW_KEY')", $written);
 
         preg_match("/'key' => '([^']+)',\n/", $written, $m);
         $this->assertTrue(KeyRepository::isValid($m[1]));
@@ -53,6 +53,43 @@ class KeyFileTest extends TestCase
             ->expectsConfirmation('Generate a new one anyway?', 'yes')
             ->expectsOutputToContain('vendor:publish --tag=indexnow-config')
             ->assertSuccessful();
+    }
+
+    public function test_it_writes_the_key_to_the_env_when_there_is_one(): void
+    {
+        $env = $this->app->environmentFilePath();
+        file_put_contents($env, "APP_ENV=testing\nINDEXNOW_KEY=old-one\nAPP_DEBUG=true\n");
+
+        $this->artisan('indexnow:key')
+            ->expectsConfirmation('Generate a new one anyway?', 'yes')
+            ->expectsOutputToContain('written to your .env')
+            ->assertSuccessful();
+
+        $written = file_get_contents($env);
+
+        preg_match('/^INDEXNOW_KEY=(.+)$/m', $written, $m);
+        $this->assertTrue(KeyRepository::isValid(trim($m[1])));
+        $this->assertStringNotContainsString('INDEXNOW_KEY=old-one', $written);
+
+        // The rest of the file has to come out as it went in.
+        $this->assertStringContainsString('APP_ENV=testing', $written);
+        $this->assertStringContainsString('APP_DEBUG=true', $written);
+
+        @unlink($env);
+    }
+
+    public function test_it_appends_the_key_when_the_env_has_no_line_for_it(): void
+    {
+        $env = $this->app->environmentFilePath();
+        file_put_contents($env, "APP_ENV=testing\n");
+
+        $this->artisan('indexnow:key')
+            ->expectsConfirmation('Generate a new one anyway?', 'yes')
+            ->assertSuccessful();
+
+        $this->assertMatchesRegularExpression('/^INDEXNOW_KEY=.+$/m', file_get_contents($env));
+
+        @unlink($env);
     }
 
     public function test_it_writes_nothing_without_the_option(): void

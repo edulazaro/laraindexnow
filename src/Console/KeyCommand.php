@@ -41,10 +41,14 @@ class KeyCommand extends Command
         // A key nobody configured does nothing at all, and the key file route
         // would 404 on top of it, so writing the config is the command's job
         // rather than a line to copy by hand.
-        $written = $this->option('host') ? false : $this->writeConfig($existing, $key);
+        $written = $this->option('host') ? null : $this->store($existing, $key);
 
-        if ($written) {
-            $this->line("  <fg=green;options=bold>Key generated</> and written to config/indexnow.php:");
+        if ($written === '.env') {
+            $this->line('  <fg=green;options=bold>Key generated</> and written to your .env:');
+            $this->newLine();
+            $this->line("      INDEXNOW_KEY={$key}");
+        } elseif ($written === 'config') {
+            $this->line('  <fg=green;options=bold>Key generated</> and written to config/indexnow.php:');
             $this->newLine();
             $this->line("      'key' => '{$key}',");
         } else {
@@ -79,6 +83,66 @@ class KeyCommand extends Command
     }
 
     /**
+     * Put the key where this application keeps such things.
+     *
+     * The .env comes first, the way `key:generate` writes APP_KEY, and the
+     * published config is the fallback for an application that has no .env to
+     * write to, a deployment that builds one, or a config that pins the value
+     * rather than reading the environment.
+     *
+     * @param string|null $existing The key configured before this one, if any.
+     * @param string $key
+     * @return string|null Where it went, or null when it went nowhere.
+     */
+    protected function store(?string $existing, string $key): ?string
+    {
+        if ($this->writeEnv($key)) {
+            return '.env';
+        }
+
+        return $this->writeConfig($existing, $key) ? 'config' : null;
+    }
+
+    /**
+     * Write INDEXNOW_KEY to the .env, replacing the line when it is already
+     * there. Reports false without complaining when there is no .env, since
+     * the config file is a perfectly good place for this and the caller falls
+     * back to it.
+     *
+     * @param string $key
+     * @return bool
+     */
+    protected function writeEnv(string $key): bool
+    {
+        $path = $this->laravel->environmentFilePath();
+
+        if (! is_file($path) || ! is_writable($path)) {
+            return false;
+        }
+
+        $contents = (string) @file_get_contents($path);
+        $line = 'INDEXNOW_KEY=' . $key;
+
+        // Anchored to the start of a line so a commented out entry, or a
+        // longer name ending in the same word, is left alone.
+        $updated = preg_replace('/^INDEXNOW_KEY=.*$/m', $line, $contents, -1, $replaced);
+
+        if ($replaced === 0) {
+            $updated = rtrim($contents, "\n") . "\n\n" . $line . "\n";
+        }
+
+        if (@file_put_contents($path, $updated) === false) {
+            return false;
+        }
+
+        // The .env is only read on boot, and a cached config would not read it
+        // at all, so neither reflects the new key until this runs.
+        $this->callSilently('config:clear');
+
+        return true;
+    }
+
+    /**
      * Write the key into the published config file.
      *
      * The value is matched exactly, either the `null` it ships as or the key
@@ -103,9 +167,26 @@ class KeyCommand extends Command
         }
 
         $contents = (string) @file_get_contents($path);
-        $target = $existing === null ? "'key' => null" : "'key' => '{$existing}'";
 
-        if (substr_count($contents, $target) !== 1) {
+        // Matched by value rather than by looking for `'key' =>`: that spelling
+        // turns up again further down under `buffer`, and a loose match would
+        // rename the cache entry instead. Three shapes it can be in: as
+        // published, as published by an older version, or already pinned.
+        $target = null;
+
+        foreach (["'key' => env('INDEXNOW_KEY')", "'key' => null", "'key' => '{$existing}'"] as $candidate) {
+            if (str_contains($candidate, "''")) {
+                continue;
+            }
+
+            if (substr_count($contents, $candidate) === 1) {
+                $target = $candidate;
+
+                break;
+            }
+        }
+
+        if ($target === null) {
             $this->warn('  Could not find a single place to write the key in config/indexnow.php,');
             $this->line('  so it was left alone. Set it by hand:');
             $this->newLine();
@@ -122,8 +203,6 @@ class KeyCommand extends Command
             return false;
         }
 
-        // A cached config would keep serving the old key, and on a fresh install
-        // there is no key to serve at all.
         $this->callSilently('config:clear');
 
         return true;

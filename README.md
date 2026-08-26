@@ -44,14 +44,21 @@ php artisan vendor:publish --tag=indexnow-config
 php artisan indexnow:key
 ```
 
-The key is written straight into `config/indexnow.php`:
+The key is written to your `.env`, the way `key:generate` writes `APP_KEY`:
 
-```php
-'key' => 'ecd5c0c8f2ad4b0e9a0d1f2c3b4a5968',
+```
+INDEXNOW_KEY=ecd5c0c8f2ad4b0e9a0d1f2c3b4a5968
 ```
 
-Commit that file. If the config has not been published yet, or the key cannot be placed
-without guessing, the command says so and prints the line to add by hand instead.
+With no `.env` to write to it goes into `config/indexnow.php` instead, and if neither can
+be written without guessing the command says so and prints the line to add by hand.
+
+Worth knowing before you decide where to keep it: unlike most keys this one is **public by
+design**, since you publish it as a text file, and it has to match a file that lives in the
+repository. Keeping both in version control means they cannot drift apart and a deploy
+needs nothing else. Keeping it in `.env` means a server that misses the variable serves a
+key file that no longer matches, and nothing says so until a submission is rejected. To pin
+it, replace `env('INDEXNOW_KEY')` in the config with the key itself.
 
 The key has to be publicly readable at `https://yourdomain.com/{key}.txt`. This package
 serves that route for you, so there is nothing to drop into `public/`.
