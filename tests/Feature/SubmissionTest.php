@@ -2,7 +2,9 @@
 
 namespace EduLazaro\IndexNow\Tests\Feature;
 
+use EduLazaro\IndexNow\Contracts\Submitter;
 use EduLazaro\IndexNow\Facades\IndexNow;
+use EduLazaro\IndexNow\KeyRepository;
 use EduLazaro\IndexNow\Jobs\FlushBuffer;
 use EduLazaro\IndexNow\Tests\TestCase;
 use Illuminate\Support\Facades\Http;
@@ -46,7 +48,12 @@ class SubmissionTest extends TestCase
     {
         config()->set('indexnow.keys', ['example.com' => 'one12345', 'example.org' => 'two12345']);
         config()->set('indexnow.key', null);
-        $this->refreshApplication();
+
+        // Both are singletons that read the config when first resolved, so the
+        // new keys only take effect once they are rebuilt. Refreshing the whole
+        // application would re-run defineEnvironment and undo the config above.
+        $this->app->forgetInstance(KeyRepository::class);
+        $this->app->forgetInstance(Submitter::class);
 
         Http::fake(['api.indexnow.org/*' => Http::response('', 200)]);
 
