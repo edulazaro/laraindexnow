@@ -50,8 +50,23 @@ Put it in `config/indexnow.php`:
 ```
 
 The key has to be publicly readable at `https://yourdomain.com/{key}.txt`. This package
-serves that route for you, so there is nothing to drop into `public/`. Confirm it works
-before you rely on it:
+serves that route for you, so there is nothing to drop into `public/`.
+
+If you deploy behind `php artisan down`, write a real file as well:
+
+```bash
+php artisan indexnow:key --file
+```
+
+The route and the file cover the same URL, and on an ordinary day the route is enough.
+The file is for the days that are not ordinary: maintenance mode answers every route with
+a `503`, and a search engine checking the key mid-deploy would be told the key is gone.
+A file in `public/` is served without booting the framework, so it survives that, a fatal
+error, and a half finished `composer install`. Commit it, or generate it again on the
+server after deploying. The command warns you about a key file left over from a previous
+key, which stays claimable until you delete it.
+
+Confirm it works before you rely on it:
 
 ```bash
 php artisan indexnow:verify
