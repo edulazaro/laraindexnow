@@ -79,7 +79,7 @@ public function boot(): void
 
 | Method | Asks about | Purpose |
 | --- | --- | --- |
-| `url()` | | The canonical URL of the record. Return `null` and it is never submitted. |
+| `url($routeOrFn)` | | The canonical URL of the record: a route name, a literal URL, or a closure. Return `null` and it is never submitted. |
 | `when($attr, $value)` | the record now | The value an attribute has to hold. A closure judges the whole record. |
 | `whenIn($attr, [...])` | the record now | Any of several values. |
 | `whenHolds($attr, $value)` | the record now | The same as `when()`, spelled out to read next to `whenWas()`. |
@@ -92,7 +92,7 @@ public function boot(): void
 | `whenLeft($attr, $value)` | the change | It stopped holding that value. |
 | `whenLeftIn($attr, [...])` | the change | It stopped holding any of several values. |
 | `ignoring([...])` | | Attributes whose change is not a content change. |
-| `affects(fn)` | | Other URLs this write left out of date. |
+| `affects($urls)` | | Other URLs this write left out of date: a route name, a URL, an array, or a closure. |
 
 **Conditions combine with AND, values with OR.** Every condition you chain has to
 hold. Use the `In` variants for several possible values of one attribute, and pass a
@@ -113,6 +113,27 @@ IndexNow::track(Post::class)
 
 Backed enums are compared by their value, so `whenBecame('status', 'published')`
 matches an attribute cast to an enum without unwrapping it yourself.
+
+### Naming the URL
+
+A string is read as a route name and resolved with the record bound to it, which
+covers most models. Anything that already looks like a URL is left alone, and a
+closure handles the rest.
+
+```php
+    ->url('blog.show')                                   // route('blog.show', $post)
+    ->url('https://example.com/about')                   // taken literally
+    ->url('/about')                                      // taken literally
+    ->url(fn (Post $post) => route('blog.show', $post->slug))
+```
+
+`affects()` takes the same shapes, plus an array of them:
+
+```php
+    ->affects('blog.index')
+    ->affects(['blog.index', 'https://example.com/novedades'])
+    ->affects(fn (Post $post) => [route('blog.category', $post->category)])
+```
 
 `track()` registers the observer for you and is safe to call twice: the second call
 returns the same registration instead of adding a second observer.
