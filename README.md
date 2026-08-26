@@ -91,6 +91,7 @@ public function boot(): void
 | `whenBecameFrom($attr, $to, $from)` | the change | The exact transition, both ends pinned down. |
 | `whenLeft($attr, $value)` | the change | It stopped holding that value. |
 | `whenLeftIn($attr, [...])` | the change | It stopped holding any of several values. |
+| `whenIncrements($attr)` | the change | A numeric attribute went up, whatever the amount. |
 | `ignoring([...])` | | Attributes whose change is not a content change. |
 | `affects($urls)` | | Other URLs this write left out of date: a route name, a URL, an array, or a closure. |
 
@@ -113,6 +114,40 @@ IndexNow::track(Post::class)
 
 Backed enums are compared by their value, so `whenBecame('status', 'published')`
 matches an attribute cast to an enum without unwrapping it yourself.
+
+### Several ways in: registrations combine with OR
+
+Conditions on one registration are an AND, and sometimes that is not the shape of
+the problem. A record can become worth indexing through more than one route, each
+with conditions of its own, and no single AND describes all of them at once.
+
+Call `track()` again for the same model and you get a second registration.
+Registrations are an **OR**: a write is submitted when any of them wants it.
+
+```php
+// A game page is worth indexing once it is approved and has playthroughs.
+// Either half can be the one that arrives last, so declare both routes.
+
+IndexNow::track(Game::class)
+    ->url('games.show')
+    ->whenLeft('playthroughs', 0)        // playthroughs arrived, already approved
+    ->whenHolds('approved', true);
+
+IndexNow::track(Game::class)
+    ->url('games.show')
+    ->whenBecame('approved', true)       // approval arrived, playthroughs already there
+    ->when(fn (Game $game) => $game->playthroughs > 0);
+```
+
+Writing that as one registration does not work: `whenLeft(...)` and
+`whenBecame(...)` on the same chain would demand both transitions in the same
+write, which never happens.
+
+Each registration keeps its own `url()`, `ignoring()`, `affects()` and policy, so
+they are read and reasoned about separately. The model is observed once however
+many registrations it has, and a URL that two of them resolve is submitted once.
+
+`registrationFor()` returns the first; `registrationsFor()` returns all of them.
 
 ### Naming the URL
 
@@ -168,8 +203,13 @@ Only `url()` is required.
 ## What actually triggers a submission
 
 **With a transition condition**, that condition decides, full stop. `whenBecame`,
-`whenBecameFrom`, `whenLeft`, `whenChanged` and `whenWas` all need both states, so
-they only apply to writes.
+`whenBecameFrom`, `whenLeft`, `whenIncrements`, `whenChanged` and `whenWas` all need
+both states, so they only apply to writes.
+
+`whenIncrements` cares about direction, not amount: a counter going from 3 to 4
+matches like one going from 0 to 90. To catch only the first rise, which is the
+usual "this page now has enough content to be worth indexing" case, reach for
+`whenLeft($attr, 0)` instead.
 
 **Without one**, the default rule applies, and it asks a single question: does this
 record belong in the index, before and after? That answer is whatever your `when()`

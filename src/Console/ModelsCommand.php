@@ -38,13 +38,20 @@ class ModelsCommand extends Command
             return self::SUCCESS;
         }
 
-        $this->table(
-            ['Model', 'Configured by'],
-            array_map(
-                static fn ($registration) => [$registration->model, $registration->describe()],
-                array_values($registrations),
-            ),
-        );
+        $rows = [];
+
+        foreach ($registrations as $class => $list) {
+            foreach ($list as $index => $registration) {
+                // A model with several registrations gets one row each: they are
+                // an OR, and each has its own conditions worth reading apart.
+                $rows[] = [
+                    count($list) > 1 ? $class . ' #' . ($index + 1) : $class,
+                    $registration->describe(),
+                ];
+            }
+        }
+
+        $this->table(['Model', 'Configured by'], $rows);
 
         $this->line('  Remember that Eloquent events do not fire for query builder writes:');
         $this->line('  a mass update or delete is invisible here. Use indexnow:sync for those.');

@@ -20,7 +20,7 @@ use Illuminate\Database\Eloquent\Model;
 
 class IndexNowManager
 {
-    /** @var array<class-string<Model>, Registration> */
+    /** @var array<class-string<Model>, list<Registration>> Several per model, combined with OR. */
     protected array $registrations = [];
 
     protected bool $paused = false;
@@ -40,8 +40,20 @@ class IndexNowManager
     /**
      * Declare how a model maps onto URLs, and start observing it.
      *
-     * Calling this twice for the same model returns the existing registration
-     * instead of adding a second observer, which would double every submission.
+     * Conditions on one registration are an AND: all of them have to hold.
+     * Calling this again for the same model opens a second registration, and
+     * those are an OR: a write is submitted when any of them wants it. That is
+     * the way to describe a record that can become worth indexing through more
+     * than one route, each with its own conditions.
+     *
+     *     IndexNow::track(Game::class)->url('games.show')
+     *         ->whenLeft('gameplays', 0)->whenHolds('approved', true);
+     *
+     *     IndexNow::track(Game::class)->url('games.show')
+     *         ->whenBecame('approved', true)->when(fn ($g) => $g->gameplays > 0);
+     *
+     * The model is observed once however many registrations it has, so a URL
+     * is still submitted once per write no matter how many of them match.
      *
      * @param class-string<Model> $model
      * @param class-string<Policy>|null $policy
@@ -49,23 +61,39 @@ class IndexNowManager
      */
     public function track(string $model, ?string $policy = null): Registration
     {
-        if (isset($this->registrations[$model])) {
-            return $this->registrations[$model];
+        if (! isset($this->registrations[$model])) {
+            $model::observe(IndexNowObserver::class);
+
+            $this->registrations[$model] = [];
         }
 
-        $model::observe(IndexNowObserver::class);
-
-        return $this->registrations[$model] = new Registration($model, $policy);
+        return $this->registrations[$model][] = new Registration($model, $policy);
     }
 
     /**
-     * Walks up the class hierarchy so a subclass of a tracked model is still
-     * covered instead of falling through silently.
+     * The first registration covering a model, or null when it is not tracked.
+     * Kept for the common case of one registration per model; use
+     * registrationsFor() to see all of them.
      *
      * @param Model|class-string<Model> $model
      * @return Registration|null
      */
     public function registrationFor(Model|string $model): ?Registration
+    {
+        return $this->registrationsFor($model)[0] ?? null;
+    }
+
+    /**
+     * Every registration covering a model, in the order they were declared.
+     * They are an OR: a write is submitted when any of them wants it.
+     *
+     * Walks up the class hierarchy so a subclass of a tracked model is still
+     * covered instead of falling through silently.
+     *
+     * @param Model|class-string<Model> $model
+     * @return list<Registration>
+     */
+    public function registrationsFor(Model|string $model): array
     {
         $class = is_object($model) ? $model::class : $model;
 
@@ -75,13 +103,14 @@ class IndexNowManager
             }
         }
 
-        return null;
+        return [];
     }
 
     /**
-     * Every tracked model, keyed by class name.
+     * Every tracked model, keyed by class name, with its registrations in the
+     * order they were declared.
      *
-     * @return array<class-string<Model>, Registration>
+     * @return array<class-string<Model>, list<Registration>>
      */
     public function registrations(): array
     {
@@ -140,18 +169,17 @@ class IndexNowManager
      */
     public function submitModel(Model $model): void
     {
-        $registration = $this->registrationFor($model);
+        $urls = [];
 
-        if (! $registration) {
-            return;
+        foreach ($this->registrationsFor($model) as $registration) {
+            $urls = array_merge(
+                $urls,
+                array_filter([$registration->urlFor($model)]),
+                $registration->affectedUrls($model),
+            );
         }
 
-        $urls = array_merge(
-            array_filter([$registration->urlFor($model)]),
-            $registration->affectedUrls($model),
-        );
-
-        $this->submit($urls);
+        $this->submit(array_values(array_unique($urls)));
     }
 
     /**

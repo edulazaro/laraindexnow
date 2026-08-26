@@ -82,52 +82,93 @@ class IndexNowObserver
             return;
         }
 
-        $registration = $manager->registrationFor($model);
+        $registrations = $manager->registrationsFor($model);
 
-        if (! $registration) {
+        if ($registrations === []) {
             return;
         }
 
         $original = $this->originalState($model);
+        $change = new Change($model, $original, $event);
 
-        // A transition rule, when there is one, decides on its own: it can see
-        // both states, so it knows things the indexable predicate cannot.
-        $decision = $registration->decide(new Change($model, $original, $event));
+        // Registrations are an OR: each one is asked on its own, and the first
+        // that wants this write is enough. A record that can become worth
+        // indexing through more than one route is declared as one registration
+        // per route, which keeps every route's conditions an AND of its own.
+        $urls = [];
 
-        if ($decision === false) {
+        foreach ($registrations as $registration) {
+            if (! $this->wants($registration, $change, $model, $original, $before, $after)) {
+                continue;
+            }
+
+            if ($current = $registration->urlFor($model)) {
+                $urls[] = $current;
+            }
+
+            if ($original && $previous = $registration->urlFor($original)) {
+                if ($previous !== ($current ?? null)) {
+                    $urls[] = $previous;
+                }
+            }
+
+            foreach ($registration->affectedUrls($model) as $affected) {
+                $urls[] = $affected;
+            }
+        }
+
+        if ($urls === []) {
             return;
         }
 
-        if ($decision === null) {
-            $before ??= $original ? $registration->passes($original) : false;
-            $after ??= $registration->passes($model);
-
-            if (! $before && ! $after) {
-                return;
-            }
-
-            if ($before && $after && ! $this->contentChanged($model, $registration)) {
-                return;
-            }
-        }
-
-        $urls = [];
-
-        if ($current = $registration->urlFor($model)) {
-            $urls[] = $current;
-        }
-
-        if ($original && $previous = $registration->urlFor($original)) {
-            if ($previous !== ($current ?? null)) {
-                $urls[] = $previous;
-            }
-        }
-
-        foreach ($registration->affectedUrls($model) as $affected) {
-            $urls[] = $affected;
-        }
+        // Two registrations on the same record usually resolve the same URL,
+        // so collapse them here rather than sending it twice.
+        $urls = array_values(array_unique($urls));
 
         $this->afterCommit($model, fn () => $manager->submit($urls));
+    }
+
+    /**
+     * Whether one registration wants this write submitted.
+     *
+     * @param Registration $registration
+     * @param Change $change
+     * @param Model $model
+     * @param Model|null $original
+     * @param bool|null $before
+     * @param bool|null $after
+     * @return bool
+     */
+    protected function wants(
+        Registration $registration,
+        Change $change,
+        Model $model,
+        ?Model $original,
+        ?bool $before,
+        ?bool $after,
+    ): bool {
+        // A transition rule, when there is one, decides on its own: it can see
+        // both states, so it knows things the indexable predicate cannot.
+        $decision = $registration->decide($change);
+
+        if ($decision !== null) {
+            return $decision;
+        }
+
+        // Resolved per registration, never cached across them: each one has its
+        // own conditions, so each one has its own idea of what indexable means.
+        $was = $before ?? ($original ? $registration->passes($original) : false);
+        $is = $after ?? $registration->passes($model);
+
+        if (! $was && ! $is) {
+            return false;
+        }
+
+        if ($was && $is && ! $this->contentChanged($model, $registration)) {
+            return false;
+        }
+
+        return true;
     }
 
     /**

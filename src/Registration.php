@@ -244,6 +244,26 @@ class Registration
     }
 
     /**
+     * Match when a numeric attribute goes up. Only the direction matters, not
+     * how much: a counter moving from 3 to 4 matches just like one moving from
+     * 0 to 90. A previous value that is missing or not numeric counts as zero,
+     * so the first time a counter is written it reads as a rise.
+     *
+     *     ->whenIncrements('comment_count')
+     *
+     * To catch only the first rise, which is the usual "this record now has
+     * enough content to be worth indexing" case, use whenLeft($attribute, 0)
+     * instead: this one fires on every later rise as well.
+     *
+     * @param string $attribute
+     * @return static
+     */
+    public function whenIncrements(string $attribute): static
+    {
+        return $this->add('increments', $attribute, self::ANY);
+    }
+
+    /**
      * Turn a string into a URL: left alone when it already is one, resolved as
      * a route name with the record bound to it otherwise.
      *
@@ -423,8 +443,27 @@ class Registration
             'becameFrom' => $this->any($value, fn ($candidate) => $change->holds($attribute, $candidate))
                 && $this->any($condition['from'], fn ($candidate) => $change->held($attribute, $candidate)),
             'left' => $this->any($value, fn ($candidate) => $change->left($attribute, $candidate)),
+            'increments' => $this->increased($change->was($attribute), $change->is($attribute)),
             default => true,
         };
+    }
+
+    /**
+     * Whether a numeric value went up. A previous value that is missing or not
+     * numeric counts as zero, so writing a counter for the first time reads as
+     * a rise; a new value that is not numeric never does.
+     *
+     * @param mixed $before
+     * @param mixed $after
+     * @return bool
+     */
+    protected function increased(mixed $before, mixed $after): bool
+    {
+        if (! is_numeric($after)) {
+            return false;
+        }
+
+        return ($after + 0) > (is_numeric($before) ? $before + 0 : 0);
     }
 
     /**

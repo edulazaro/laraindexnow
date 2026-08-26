@@ -8,6 +8,7 @@ use Illuminate\Support\Facades\Facade;
 /**
  * @method static \EduLazaro\IndexNow\Registration track(string $model, ?string $policy = null)
  * @method static \EduLazaro\IndexNow\Registration|null registrationFor(\Illuminate\Database\Eloquent\Model|string $model)
+ * @method static array<int, \EduLazaro\IndexNow\Registration> registrationsFor(\Illuminate\Database\Eloquent\Model|string $model)
  * @method static array registrations()
  * @method static void submit(string|array $urls)
  * @method static array submitNow(string|array $urls, bool $force = false)

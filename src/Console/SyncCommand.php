@@ -46,7 +46,7 @@ class SyncCommand extends Command
             return self::FAILURE;
         }
 
-        $registration = $manager->registrationFor($class);
+        $registrations = $manager->registrationsFor($class);
         $dryRun = (bool) $this->option('dry-run');
 
         if (! $dryRun && ! $manager->enabled()) {
@@ -68,17 +68,31 @@ class SyncCommand extends Command
         $submitted = 0;
 
         $class::query()->chunkById((int) $this->option('chunk'), function ($rows) use (
-            $registration, &$urls, &$seen, &$matched, &$submitted, $batchSize, $limit, $bar, $dryRun, $manager
+            $registrations, &$urls, &$seen, &$matched, &$submitted, $batchSize, $limit, $bar, $dryRun, $manager
         ) {
             foreach ($rows as $row) {
                 $seen++;
                 $bar->advance();
 
-                if (! $registration->passes($row)) {
+                // Registrations are an OR, so one URL per record however many
+                // of them consider it indexable.
+                $rowUrls = [];
+
+                foreach ($registrations as $registration) {
+                    if (! $registration->passes($row)) {
+                        continue;
+                    }
+
+                    foreach ($this->urlsFor($registration, $row) as $url) {
+                        $rowUrls[$url] = true;
+                    }
+                }
+
+                if ($rowUrls === []) {
                     continue;
                 }
 
-                foreach ($this->urlsFor($registration, $row) as $url) {
+                foreach (array_keys($rowUrls) as $url) {
                     $urls[] = $url;
                 }
 
