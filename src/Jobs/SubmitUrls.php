@@ -70,8 +70,22 @@ class SubmitUrls implements ShouldQueue
                 throw $exception;
             }
 
-            $this->release($exception->retryAfter ?? $this->backoff());
+            $this->release($exception->retryAfter ?? $this->nextDelay());
         }
+    }
+
+    /**
+     * The waits the queue applies when the job is released by the framework.
+     *
+     * Public and array shaped because this is a reserved Laravel hook: the
+     * queue calls it while building the payload, from outside the class, and
+     * reads the whole schedule at once rather than one attempt at a time.
+     *
+     * @return list<int>
+     */
+    public function backoff(): array
+    {
+        return self::BACKOFF;
     }
 
     /**
@@ -79,7 +93,7 @@ class SubmitUrls implements ShouldQueue
      *
      * @return int
      */
-    protected function backoff(): int
+    protected function nextDelay(): int
     {
         $attempt = max(1, $this->attempts());
 
