@@ -4,6 +4,7 @@ namespace EduLazaro\IndexNow;
 
 use Closure;
 use EduLazaro\IndexNow\Contracts\SubmissionLogger;
+use EduLazaro\IndexNow\Contracts\Source;
 use EduLazaro\IndexNow\Contracts\Submitter;
 use EduLazaro\IndexNow\Events\SubmissionFailed;
 use EduLazaro\IndexNow\Events\UrlsSubmitted;
@@ -11,17 +12,24 @@ use EduLazaro\IndexNow\Exceptions\RetryableSubmissionException;
 use EduLazaro\IndexNow\Jobs\FlushBuffer;
 use EduLazaro\IndexNow\Jobs\SubmitUrls;
 use EduLazaro\IndexNow\Observers\IndexNowObserver;
+use EduLazaro\IndexNow\Sources\LarablogSource;
+use EduLazaro\IndexNow\Sources\ModelSource;
+use EduLazaro\IndexNow\Sources\SitemapSource;
 use EduLazaro\IndexNow\Submitters\FakeSubmitter;
 use EduLazaro\IndexNow\Support\Dedupe;
 use EduLazaro\IndexNow\Support\UrlBuffer;
 use Illuminate\Contracts\Cache\Repository as CacheRepository;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Database\Eloquent\Model;
+use LogicException;
 
 class IndexNowManager
 {
     /** @var array<class-string<Model>, list<Registration>> Several per model, combined with OR. */
     protected array $registrations = [];
+
+    /** @var list<Source> Added with source() and sitemap(), in the order they were declared. */
+    protected array $sources = [];
 
     protected bool $paused = false;
 
@@ -115,6 +123,68 @@ class IndexNowManager
     public function registrations(): array
     {
         return $this->registrations;
+    }
+
+    /**
+     * Register a source of pages that change without an Eloquent write. It is
+     * read by indexnow:due.
+     *
+     *     IndexNow::source(new MyDocsSource());
+     *
+     * @param Source $source
+     * @return static
+     */
+    public function source(Source $source): static
+    {
+        $this->sources[] = $source;
+
+        return $this;
+    }
+
+    /**
+     * Register a sitemap as a source: the URLs whose <lastmod> falls inside the
+     * window are the ones indexnow:due announces. URLs without a <lastmod> are
+     * ignored, since there is no way to tell when they changed.
+     *
+     * @param string $url
+     * @return static
+     */
+    public function sitemap(string $url): static
+    {
+        return $this->source(new SitemapSource($url));
+    }
+
+    /**
+     * Every source indexnow:due reads: the ones registered by hand, then every
+     * tracked model that declared publishesAt(), then Larablog when it is
+     * installed and not switched off in the configuration.
+     *
+     * Built on each call, so a model tracked after the application booted is
+     * still included.
+     *
+     * @return list<Source>
+     */
+    public function sources(): array
+    {
+        $sources = $this->sources;
+
+        foreach ($this->registrations as $registrations) {
+            foreach ($registrations as $registration) {
+                if ($registration->publishColumn() !== null) {
+                    $sources[] = new ModelSource($registration);
+                } elseif ($registration->changeColumn() !== null) {
+                    throw new LogicException(
+                        "changesAt() on [{$registration->model}] needs publishesAt(): without it the registration is not a source."
+                    );
+                }
+            }
+        }
+
+        if (class_exists(\EduLazaro\Larablog\Larablog::class) && $this->config('sources.larablog', true)) {
+            $sources[] = new LarablogSource();
+        }
+
+        return $sources;
     }
 
     /**

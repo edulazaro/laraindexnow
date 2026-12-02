@@ -51,6 +51,10 @@ class Registration
     /** @var array{attribute: string, value: mixed}|null */
     protected ?array $sets = null;
 
+    protected ?string $publishesAt = null;
+
+    protected ?string $changesAt = null;
+
     protected ?Policy $resolvedPolicy = null;
 
     /**
@@ -467,6 +471,66 @@ class Registration
         );
 
         $model->saveQuietly();
+    }
+
+    /**
+     * The column holding the moment a record goes public, which makes this
+     * registration a source for indexnow:due as well as an observer.
+     *
+     *     ->publishesAt('published_at')
+     *
+     * A scheduled record produces no write when its date arrives, so no event
+     * ever announces it. This lets indexnow:due find it once the date passes,
+     * applying the same when() conditions and the same url() as everywhere
+     * else. Only conditions about the record as it stands take part, exactly
+     * as in indexnow:sync.
+     *
+     * @param string $column
+     * @return static
+     */
+    public function publishesAt(string $column): static
+    {
+        $this->publishesAt = $column;
+
+        return $this;
+    }
+
+    /**
+     * The column holding the moment the content of a published record last
+     * changed. Without it only the publish date counts, so an edit to a
+     * published record made through the query builder is never announced.
+     * Needs publishesAt().
+     *
+     *     ->publishesAt('published_at')->changesAt('content_updated_at')
+     *
+     * @param string $column
+     * @return static
+     */
+    public function changesAt(string $column): static
+    {
+        $this->changesAt = $column;
+
+        return $this;
+    }
+
+    /**
+     * The publish date column declared with publishesAt(), if any.
+     *
+     * @return string|null
+     */
+    public function publishColumn(): ?string
+    {
+        return $this->publishesAt;
+    }
+
+    /**
+     * The change date column declared with changesAt(), if any.
+     *
+     * @return string|null
+     */
+    public function changeColumn(): ?string
+    {
+        return $this->changesAt;
     }
 
     /**

@@ -35,6 +35,7 @@ abstract class TestCase extends Orchestra
             $table->string('review')->nullable();
             $table->unsignedInteger('views')->default(0);
             $table->timestamp('published_at')->nullable();
+            $table->timestamp('content_updated_at')->nullable();
             $table->json('tags')->nullable();
             $table->timestamps();
             $table->softDeletes();
