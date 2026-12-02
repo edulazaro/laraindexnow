@@ -2,6 +2,7 @@
 
 namespace EduLazaro\IndexNow;
 
+use EduLazaro\IndexNow\Console\DueCommand;
 use EduLazaro\IndexNow\Console\FlushCommand;
 use EduLazaro\IndexNow\Console\KeyCommand;
 use EduLazaro\IndexNow\Console\ModelsCommand;
@@ -118,6 +119,7 @@ class IndexNowServiceProvider extends ServiceProvider
                 VerifyCommand::class,
                 SubmitCommand::class,
                 SyncCommand::class,
+                DueCommand::class,
                 FlushCommand::class,
                 ModelsCommand::class,
             ]);

@@ -185,6 +185,43 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Due
+    |--------------------------------------------------------------------------
+    |
+    | indexnow:due announces what became public or changed without a write the
+    | observers could see. It has no memory: on every run it looks back this
+    | many hours, unless --hours says otherwise, and submits what it finds.
+    |
+    | Keep the window a little longer than the interval you schedule the
+    | command at, so a late run leaves no gap. The default suits a daily run.
+    | A run missed for longer than the window is never announced.
+    |
+    */
+
+    'due' => [
+        'hours' => 25,
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Sources
+    |--------------------------------------------------------------------------
+    |
+    | Where indexnow:due finds pages besides the models you track with
+    | publishesAt(), and the sources you register with IndexNow::source() or
+    | IndexNow::sitemap().
+    |
+    | larablog  read the posts of every Larablog collection, when Larablog is
+    |           installed. Does nothing when it is not.
+    |
+    */
+
+    'sources' => [
+        'larablog' => true,
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Ignored attributes
     |--------------------------------------------------------------------------
     |
