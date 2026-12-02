@@ -17,6 +17,9 @@
         "laravel/framework": ">=12.0",
         "guzzlehttp/guzzle": "^7.0 || ^8.0"
     },
+    "suggest": {
+        "edulazaro/larablog": "Announce Markdown posts, including scheduled ones, with indexnow:due"
+    },
     "autoload": {
         "psr-4": {
             "EduLazaro\\IndexNow\\": "src/"
@@ -45,7 +48,8 @@
     },
     "require-dev": {
         "phpunit/phpunit": "^11.0 || ^12.0",
-        "orchestra/testbench": "^10.0 || ^11.0"
+        "orchestra/testbench": "^10.0 || ^11.0",
+        "edulazaro/larablog": "^1.2"
     },
     "minimum-stability": "dev",
     "prefer-stable": true
