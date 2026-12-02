@@ -39,9 +39,9 @@ class LarablogSource implements Source
      * noindex and has a `date` or an `updated` inside the window. It is
      * announced as changed at the later of the two that fall inside it.
      *
-     * When a language had at least one post, the blog's index in that
-     * language is returned as well, changed when the newest of those posts
-     * was: the listing shows them.
+     * Only the posts themselves: the blog's index and other listings are left
+     * to the application, which can announce them through affects() or a
+     * source of its own if it wants them.
      *
      * Collections or languages whose routes are not registered are skipped, as
      * their posts have no address to announce, unless the application said how
@@ -55,9 +55,6 @@ class LarablogSource implements Source
         $until = CarbonImmutable::now();
 
         foreach (Larablog::collections() as $name => $blog) {
-            /** @var array<string, CarbonImmutable> $latest */
-            $latest = [];
-
             foreach ($blog->all() as $post) {
                 if (! $this->eligible($post)) {
                     continue;
@@ -76,16 +73,6 @@ class LarablogSource implements Source
                 }
 
                 yield new Page($url, $changedAt);
-
-                if (! isset($latest[$post->locale]) || $changedAt > $latest[$post->locale]) {
-                    $latest[$post->locale] = $changedAt;
-                }
-            }
-
-            foreach ($latest as $locale => $changedAt) {
-                if (Route::has(Blog::routeName($name, 'index', $locale))) {
-                    yield new Page($blog->url('index', $locale), $changedAt);
-                }
             }
         }
     }

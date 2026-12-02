@@ -84,7 +84,7 @@ class KeyRepository
      * @param string $scheme
      * @return string|null
      */
-    public function locationFor(string $host, string $scheme = 'https'): ?string
+    public function locationFor(string $host, ?string $scheme = null): ?string
     {
         $key = $this->forHost($host);
 
@@ -96,7 +96,32 @@ class KeyRepository
             return $this->keyLocation;
         }
 
-        return $scheme . '://' . $this->normalize($host) . '/' . $key . '.txt';
+        $base = $scheme !== null ? $scheme . '://' . $this->normalize($host) : $this->baseUrlFor($host);
+
+        return $base . '/' . $key . '.txt';
+    }
+
+    /**
+     * Where a host is served from: the application's own scheme and port when
+     * the host is the application's, so a local server such as
+     * `php artisan serve` on port 8000 can be verified, and https on the bare
+     * host otherwise, which is what search engines expect.
+     *
+     * @param string $host
+     * @return string
+     */
+    public function baseUrlFor(string $host): string
+    {
+        $host = $this->normalize($host);
+
+        if ($host !== '' && $host === $this->appHost()) {
+            $scheme = parse_url((string) $this->appUrl, PHP_URL_SCHEME) ?: 'https';
+            $port = parse_url((string) $this->appUrl, PHP_URL_PORT);
+
+            return $scheme . '://' . $host . ($port ? ':' . $port : '');
+        }
+
+        return 'https://' . $host;
     }
 
     /**

@@ -19,6 +19,15 @@ class KeyRepositoryTest extends TestCase
         $this->assertNull($keys->forHost('unknown.test'));
     }
 
+    public function test_the_application_host_keeps_its_scheme_and_port(): void
+    {
+        $keys = new KeyRepository(fallback: 'abc123def456', appUrl: 'http://localhost:8000');
+
+        $this->assertSame('http://localhost:8000', $keys->baseUrlFor('localhost'));
+        $this->assertSame('http://localhost:8000/abc123def456.txt', $keys->locationFor('localhost'));
+        $this->assertSame('https://other.test/abc123def456.txt', $keys->locationFor('other.test'));
+    }
+
     public function test_it_falls_back_to_the_single_key(): void
     {
         $keys = new KeyRepository(fallback: 'shared', appUrl: 'https://example.com');

@@ -13,7 +13,7 @@
 Tell search engines a URL changed, the moment it changes.
 
 IndexNow is a small protocol: you publish a key file on your domain, then POST the URLs
-that changed. Bing, Yandex, Seznam and Naver consume it, and one submission to the shared
+that changed. Bing, Yandex, Seznam, Naver and Yep consume it, and one submission to the shared
 endpoint reaches all of them. **Google does not participate**, so this complements your
 sitemap, it does not replace it.
 
@@ -379,9 +379,9 @@ counts, and an edit made through the query builder is not announced.
 **Larablog.** When [Larablog](https://github.com/edulazaro/larablog) is installed, its
 posts are a source with no setup. Every published post of every collection and language
 whose `date` or `updated` falls inside the window is returned. Drafts are never returned,
-and neither are posts dated in the future, even with Larablog's preview settings on. When a
-language has at least one post to announce, the blog's index in that language is announced
-with it, because the listing changed too.
+and neither are posts dated in the future, even with Larablog's preview settings on. Only the
+posts are announced: the blog's index and other listings are left to you, through `affects()`
+or a source of your own if you want them.
 
 A post is left out when its front matter says so:
 
@@ -553,6 +553,15 @@ $fake->assertNothingSubmitted();
 
 `fake()` swaps the transport and bypasses the queue, so assertions work without a worker.
 
+It does not lift the environment guard, though: submissions only happen in the environments
+listed in `indexnow.environments`, `production` by default, and that includes faked ones. In
+the `testing` environment nothing is recorded and every assertion fails, so allow it in your
+test's `setUp()`:
+
+```php
+config()->set('indexnow.environments', ['testing']);
+```
+
 ## Not submitting from your laptop
 
 Submissions only happen in the environments listed in the config, `production` by default.
@@ -615,4 +624,4 @@ Created by [Edu Lazaro](https://edulazaro.com)
 
 ## License
 
-Larascraper is open-sourced software licensed under the [MIT license](LICENSE.md).
+LaraIndexNow is open-sourced software licensed under the [MIT license](LICENSE.md).

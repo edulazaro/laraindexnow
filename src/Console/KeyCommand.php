@@ -65,7 +65,7 @@ class KeyCommand extends Command
         }
 
         $this->newLine();
-        $this->line("  It must be publicly readable at <fg=cyan>https://{$host}/{$key}.txt</>");
+        $this->line("  It must be publicly readable at <fg=cyan>{$keys->baseUrlFor($host)}/{$key}.txt</>");
         $this->line('  which this package serves for you while <fg=yellow>serve_key_file</> stays enabled.');
         $this->newLine();
 
