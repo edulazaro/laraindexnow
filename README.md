@@ -332,6 +332,136 @@ php artisan indexnow:sync Post
 It walks the table, evaluates the same `when()` condition the observer uses, and submits
 everything that qualifies. Use `--dry-run` first.
 
+## Content that changes without a write
+
+Submissions come from Eloquent events, and two kinds of content never produce one:
+
+- **Scheduled content.** A post dated for Friday goes live on Friday because the clock
+  moves, not because anything writes to the row. No event fires, so nothing is announced.
+- **Content that is not in Eloquent.** Markdown posts, or any page that is only listed in a
+  sitemap.
+
+`indexnow:due` covers both. It asks a set of *sources* which pages became public or changed
+in the last few hours and submits them. It runs on the schedule you give it, so nothing has
+to happen at the moment the content changes.
+
+### Scheduled models
+
+Tell the registration which column holds the moment the record goes public, and
+optionally which one holds the last content change:
+
+```php
+IndexNow::track(Post::class)
+    ->url(fn (Post $post) => route('blog.show', $post->slug))
+    ->when(fn (Post $post) => $post->status === PostStatus::Published)
+    ->publishesAt('published_at')
+    ->changesAt('content_updated_at')
+    ->affects(fn (Post $post) => [route('blog.index')]);
+```
+
+A registration with `publishesAt()` is still an observer, exactly as before, and now it is
+a source as well. It finds the rows whose publish date or change date falls inside the
+window and is not in the future, so a scheduled row is only returned once its date has
+passed. Each page is dated with the later of the two dates that fall inside the window.
+
+Everything else about the registration applies. Its `when()` conditions are evaluated for
+each record, the same way the observer and `indexnow:sync` evaluate them, so a draft
+whose date passed is not announced. `url()` resolves the address, and the `affects()`
+URLs are returned too. Only conditions about the record as it stands take part, as in
+`indexnow:sync`: a transition such as `whenBecame()` needs a write to compare against, and
+there is none here. `sets()` is not applied.
+
+`changesAt()` needs `publishesAt()`. Without a change column, only the publish date
+counts, and an edit made through the query builder is not announced.
+
+### Markdown, sitemaps and your own sources
+
+**Larablog.** When [Larablog](https://github.com/edulazaro/larablog) is installed, its
+posts are a source with no setup. Every published post of every collection and language
+whose `date` or `updated` falls inside the window is returned. Drafts are never returned,
+and neither are posts dated in the future, even with Larablog's preview settings on. When a
+language has at least one post to announce, the blog's index in that language is announced
+with it, because the listing changed too.
+
+A post is left out when its front matter says so:
+
+```yaml
+---
+title: "A page that stays out of search"
+noindex: true
+---
+```
+
+`seo: { noindex: true }` works as well. Larablog itself has no such field, these are the
+two spellings sites use. Set `sources.larablog` to `false` to turn the source off.
+
+**A sitemap.** Any list of URLs with a modification date:
+
+```php
+IndexNow::sitemap('https://example.com/sitemap.xml');
+```
+
+It fetches the file with Laravel's HTTP client and follows sitemap index files. A URL is
+returned when its `<lastmod>` falls inside the window. **URLs without a `<lastmod>` are
+ignored**: the sitemap does not say when they changed, and treating them as changed would
+announce the whole site on every run. A sitemap that cannot be fetched or read is reported
+and makes the command exit with an error, rather than passing for a quiet day.
+
+**Your own.** Implement `EduLazaro\IndexNow\Contracts\Source` and register it:
+
+```php
+use Carbon\CarbonImmutable;
+use EduLazaro\IndexNow\Contracts\Source;
+use EduLazaro\IndexNow\Page;
+
+class DocsSource implements Source
+{
+    public function changedSince(CarbonImmutable $since): iterable
+    {
+        foreach (Docs::updatedSince($since) as $doc) {
+            yield new Page($doc->url(), CarbonImmutable::instance($doc->updated_at));
+        }
+    }
+}
+
+IndexNow::source(new DocsSource());
+```
+
+A source returns the pages that became public or changed between `$since` and now, each
+with an absolute URL and the date of the change. Never return a date in the future.
+
+### Running it
+
+```bash
+php artisan indexnow:due                 # the last 25 hours
+php artisan indexnow:due --hours=2       # the last 2 hours
+php artisan indexnow:due --dry-run       # list what it would send, send nothing
+```
+
+The package does not schedule it for you. Add it where you schedule everything else:
+
+```php
+Schedule::command('indexnow:due')->dailyAt('00:05')->withoutOverlapping();
+```
+
+The command has no memory. On every run it collects what became public or changed in the
+last `--hours` hours, up to now and never in the future, and submits it through the same
+path as `indexnow:submit`: batching per host, the environment guard, the transport,
+logging, events and the deduplication window all apply. It records nothing.
+
+Make the window a little longer than the interval you schedule it at, so a late run leaves
+no gap. The default of 25 hours matches a daily schedule; run it hourly with `--hours=2`.
+Submitting a URL twice does no harm. **The trade-off is that a run missed for longer than
+the window is never made up for**: the pages of that stretch are not announced unless you
+run the command by hand with a larger `--hours`.
+
+Outside the configured environments the command does nothing and exits successfully, so the
+same schedule can run everywhere. It exits with an error when a submission failed or a
+source could not be read.
+
+A URL the observers already announced, and that a source also reports, is sent again by
+`indexnow:due`. The deduplication window absorbs it when it is recent enough.
+
 ## Submitting by hand
 
 ```php
@@ -389,6 +519,7 @@ rather than submitted against the wrong key. `indexnow:verify` checks every host
 | `indexnow:verify` | Check the key file is publicly readable and correct |
 | `indexnow:submit {url*}` | Submit URLs by hand, inline by default |
 | `indexnow:sync {model}` | Submit every indexable record of a tracked model |
+| `indexnow:due {--hours=} {--dry-run}` | Submit what became public or changed in the last hours without a write: scheduled models, Larablog, sitemaps, your own sources |
 | `indexnow:flush` | Send whatever is waiting in the buffer |
 | `indexnow:models` | List the tracked models |
 
@@ -438,6 +569,8 @@ knowing about:
 | `buffer.delay` | `60` | Seconds before the buffer is drained |
 | `dedupe.ttl` | `3600` | Deduplication window in seconds |
 | `log` | `'null'` | `null`, `log` or `database` |
+| `due.hours` | `25` | Hours `indexnow:due` looks back, overridden by `--hours` |
+| `sources.larablog` | `true` | Read Larablog posts in `indexnow:due`, when Larablog is installed |
 
 Set `log` to `database` and publish the migration to keep a record of every request:
 
