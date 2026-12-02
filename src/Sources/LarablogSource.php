@@ -3,6 +3,7 @@
 namespace EduLazaro\IndexNow\Sources;
 
 use Carbon\CarbonImmutable;
+use Closure;
 use EduLazaro\IndexNow\Contracts\Source;
 use EduLazaro\IndexNow\Page;
 use EduLazaro\Larablog\Blog;
@@ -24,6 +25,14 @@ use Illuminate\Support\Facades\Route;
 class LarablogSource implements Source
 {
     /**
+     * @param (Closure(Post): (string|null))|null $url How to address a post. Without it,
+     *        Larablog's own route. Return null to leave a post out.
+     */
+    public function __construct(protected ?Closure $url = null)
+    {
+    }
+
+    /**
      * The pages of every collection and language.
      *
      * A post counts when it is published, is not a draft, is not marked
@@ -35,7 +44,8 @@ class LarablogSource implements Source
      * was: the listing shows them.
      *
      * Collections or languages whose routes are not registered are skipped, as
-     * their posts have no address to announce.
+     * their posts have no address to announce, unless the application said how
+     * to address a post with IndexNow::larablogUrls().
      *
      * @param CarbonImmutable $since
      * @return iterable<Page>
@@ -55,11 +65,17 @@ class LarablogSource implements Source
 
                 $changedAt = $this->changedAt($post, $since, $until);
 
-                if ($changedAt === null || ! Route::has(Blog::routeName($name, 'show', $post->locale))) {
+                if ($changedAt === null) {
                     continue;
                 }
 
-                yield new Page($post->url(), $changedAt);
+                $url = $this->urlFor($name, $post);
+
+                if ($url === null) {
+                    continue;
+                }
+
+                yield new Page($url, $changedAt);
 
                 if (! isset($latest[$post->locale]) || $changedAt > $latest[$post->locale]) {
                     $latest[$post->locale] = $changedAt;
@@ -72,6 +88,28 @@ class LarablogSource implements Source
                 }
             }
         }
+    }
+
+    /**
+     * Where a post lives. The application's resolver when there is one, which
+     * is what a site serving its posts through its own routes needs, for
+     * instance with a trailing slash Larablog's routes do not add: announcing
+     * an address that redirects wastes the notice. Larablog's own route
+     * otherwise, and nothing when that route is not registered.
+     *
+     * @param string $collection
+     * @param Post $post
+     * @return string|null
+     */
+    protected function urlFor(string $collection, Post $post): ?string
+    {
+        if ($this->url !== null) {
+            $url = ($this->url)($post);
+
+            return is_string($url) && trim($url) !== '' ? $url : null;
+        }
+
+        return Route::has(Blog::routeName($collection, 'show', $post->locale)) ? $post->url() : null;
     }
 
     /**

@@ -12,6 +12,7 @@ use Illuminate\Support\Facades\Facade;
  * @method static array registrations()
  * @method static \EduLazaro\IndexNow\IndexNowManager source(\EduLazaro\IndexNow\Contracts\Source $source)
  * @method static \EduLazaro\IndexNow\IndexNowManager sitemap(string $url)
+ * @method static \EduLazaro\IndexNow\IndexNowManager larablogUrls(\Closure $resolver)
  * @method static array<int, \EduLazaro\IndexNow\Contracts\Source> sources()
  * @method static void submit(string|array $urls)
  * @method static array submitNow(string|array $urls, bool $force = false)

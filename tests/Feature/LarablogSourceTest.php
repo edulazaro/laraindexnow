@@ -9,6 +9,7 @@ use EduLazaro\IndexNow\Sources\LarablogSource;
 use EduLazaro\IndexNow\Tests\DueTestCase;
 use EduLazaro\Larablog\Larablog;
 use EduLazaro\Larablog\LarablogServiceProvider;
+use EduLazaro\Larablog\Post;
 use EduLazaro\Laracards\LaracardsServiceProvider;
 use Illuminate\Filesystem\Filesystem;
 
@@ -90,10 +91,50 @@ class LarablogSourceTest extends DueTestCase
         return $pages;
     }
 
+    /**
+     * Like pages(), through the source the manager builds, so a resolver given
+     * with IndexNow::larablogUrls() applies.
+     *
+     * @return array<string, string> url => change date
+     */
+    protected function registeredPages(): array
+    {
+        $pages = [];
+
+        foreach (IndexNow::sources()[0]->changedSince(CarbonImmutable::now()->subHours(48)) as $page) {
+            $pages[$page->url] = $page->changedAt->utc()->toDateTimeString();
+        }
+
+        ksort($pages);
+
+        return $pages;
+    }
+
     public function test_it_is_registered_when_larablog_is_installed(): void
     {
         $this->assertInstanceOf(LarablogSource::class, IndexNow::sources()[0]);
         $this->assertInstanceOf(Source::class, IndexNow::sources()[0]);
+    }
+
+    public function test_the_application_can_say_how_a_post_is_addressed(): void
+    {
+        $this->writePost('fresh', 'en', ['date' => '"2026-12-02T06:00:00Z"']);
+
+        IndexNow::larablogUrls(fn (Post $post) => 'https://example.com/' . $post->slug . '/');
+
+        $this->assertSame([
+            'https://example.com/blog' => '2026-12-02 06:00:00',
+            'https://example.com/fresh/' => '2026-12-02 06:00:00',
+        ], $this->registeredPages());
+    }
+
+    public function test_a_post_the_resolver_does_not_address_is_left_out(): void
+    {
+        $this->writePost('fresh', 'en', ['date' => '"2026-12-02T06:00:00Z"']);
+
+        IndexNow::larablogUrls(fn (Post $post) => null);
+
+        $this->assertSame([], $this->registeredPages());
     }
 
     public function test_it_can_be_switched_off_in_the_config(): void

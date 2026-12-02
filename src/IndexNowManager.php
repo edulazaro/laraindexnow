@@ -31,6 +31,9 @@ class IndexNowManager
     /** @var list<Source> Added with source() and sitemap(), in the order they were declared. */
     protected array $sources = [];
 
+    /** How to address a Larablog post, when Larablog's routes are not the ones serving it. */
+    protected ?Closure $larablogUrl = null;
+
     protected bool $paused = false;
 
     protected bool $faking = false;
@@ -155,6 +158,24 @@ class IndexNowManager
     }
 
     /**
+     * Tell the Larablog source how to address a post, for applications that
+     * serve their posts through their own routes rather than Larablog's, or
+     * with a different shape, such as a trailing slash. Return null to leave a
+     * post out.
+     *
+     *     IndexNow::larablogUrls(fn (Post $post) => url($post->slug . '/'));
+     *
+     * @param Closure(\EduLazaro\Larablog\Post): (string|null) $resolver
+     * @return static
+     */
+    public function larablogUrls(Closure $resolver): static
+    {
+        $this->larablogUrl = $resolver;
+
+        return $this;
+    }
+
+    /**
      * Every source indexnow:due reads: the ones registered by hand, then every
      * tracked model that declared publishesAt(), then Larablog when it is
      * installed and not switched off in the configuration.
@@ -181,7 +202,7 @@ class IndexNowManager
         }
 
         if (class_exists(\EduLazaro\Larablog\Larablog::class) && $this->config('sources.larablog', true)) {
-            $sources[] = new LarablogSource();
+            $sources[] = new LarablogSource($this->larablogUrl);
         }
 
         return $sources;

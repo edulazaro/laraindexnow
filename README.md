@@ -395,6 +395,19 @@ noindex: true
 `seo: { noindex: true }` works as well. Larablog itself has no such field, these are the
 two spellings sites use. Set `sources.larablog` to `false` to turn the source off.
 
+Posts are addressed with Larablog's own routes. When your application serves them through
+its own routes, or with a different shape, tell the source how, so it never announces an
+address that only redirects:
+
+```php
+use EduLazaro\Larablog\Post;
+
+IndexNow::larablogUrls(fn (Post $post) => url($post->slug . '/'));
+```
+
+Return `null` from the closure to leave a post out. Without a resolver, a collection or
+language whose routes are not registered is skipped.
+
 **A sitemap.** Any list of URLs with a modification date:
 
 ```php
