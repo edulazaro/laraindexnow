@@ -2,12 +2,15 @@
 
 namespace EduLazaro\IndexNow;
 
+use Carbon\CarbonImmutable;
 use Closure;
+use DateTimeInterface;
 use EduLazaro\IndexNow\Support\Value;
 use InvalidArgumentException;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Routing\Exceptions\UrlGenerationException;
 use LogicException;
+use Throwable;
 
 /**
  * How one model maps onto URLs, and which writes are worth announcing.
@@ -598,6 +601,10 @@ class Registration
      */
     public function passes(Model $model): bool
     {
+        if (! $this->isPublished($model)) {
+            return false;
+        }
+
         foreach ($this->conditions as $condition) {
             if (! in_array($condition['type'], self::STATE_TYPES, true)) {
                 continue;
@@ -609,6 +616,36 @@ class Registration
         }
 
         return $this->policy()?->when($model) ?? true;
+    }
+
+    /**
+     * Whether the date declared with publishesAt() has arrived. A record with
+     * no date, or with one still ahead, is not public yet: indexnow:due
+     * announces it when the date comes, so a scheduled post is neither
+     * submitted on save nor listed by indexnow:sync.
+     *
+     * @param Model $model
+     * @return bool
+     */
+    public function isPublished(Model $model): bool
+    {
+        if ($this->publishesAt === null) {
+            return true;
+        }
+
+        $date = $model->getAttribute($this->publishesAt);
+
+        if ($date === null || $date === '') {
+            return false;
+        }
+
+        try {
+            $date = $date instanceof DateTimeInterface ? CarbonImmutable::instance($date) : CarbonImmutable::parse((string) $date);
+        } catch (Throwable) {
+            return false;
+        }
+
+        return $date->lessThanOrEqualTo(CarbonImmutable::now());
     }
 
     /**
@@ -688,6 +725,10 @@ class Registration
     {
         if (! $this->hasTransitions()) {
             return null;
+        }
+
+        if (! $this->isPublished($change->model)) {
+            return false;
         }
 
         foreach ($this->conditions as $condition) {

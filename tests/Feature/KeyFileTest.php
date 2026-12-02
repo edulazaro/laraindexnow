@@ -92,6 +92,26 @@ class KeyFileTest extends TestCase
         @unlink($env);
     }
 
+    public function test_without_a_terminal_it_keeps_the_configured_key_and_writes_its_file(): void
+    {
+        $this->artisan('indexnow:key', ['--file' => true, '--no-interaction' => true])
+            ->expectsOutputToContain('There is no terminal to confirm a new one, so the configured key stays.')
+            ->doesntExpectOutputToContain('Key generated')
+            ->assertSuccessful();
+
+        $this->assertSame(['testkey0123456789abcdef.txt'], $this->keyFiles());
+        $this->assertSame('testkey0123456789abcdef', file_get_contents(public_path('testkey0123456789abcdef.txt')));
+    }
+
+    public function test_keeping_the_key_says_how_to_write_its_file(): void
+    {
+        $this->artisan('indexnow:key', ['--no-interaction' => true])
+            ->expectsOutputToContain('to write the configured key to public/.')
+            ->assertSuccessful();
+
+        $this->assertSame([], $this->keyFiles());
+    }
+
     public function test_it_writes_nothing_without_the_option(): void
     {
         $this->artisan('indexnow:key')

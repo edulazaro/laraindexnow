@@ -77,6 +77,11 @@ error, and a half finished `composer install`. Commit it, or generate it again o
 server after deploying. The command warns you about a key file left over from a previous
 key, which stays claimable until you delete it.
 
+When the host already has a key, the command asks before replacing it. Without a terminal
+to ask in, as in a deploy script or with `--no-interaction`, it keeps the configured key
+and says so, and `--file` writes the file for that configured key. So the same line works
+on every deploy.
+
 Confirm it works before you rely on it:
 
 ```bash
@@ -293,6 +298,11 @@ usual "this page now has enough content to be worth indexing" case, reach for
 record belong in the index, before and after? That answer is whatever your `when()`
 conditions return, as a plain true or false.
 
+**With `publishesAt()`**, the date is part of that answer in both cases: a record with no
+date, or with a date still ahead, is not in the index yet. Saving a scheduled post submits
+nothing, and `indexnow:sync` does not list it. `indexnow:due` announces it when the date
+comes, and moving the date into the past by hand counts as entering the index.
+
 | `when()` before | `when()` after | Submitted |
 | --- | --- | --- |
 | false | false | no |
@@ -359,8 +369,9 @@ IndexNow::track(Post::class)
     ->affects(fn (Post $post) => [route('blog.index')]);
 ```
 
-A registration with `publishesAt()` is still an observer, exactly as before, and now it is
-a source as well. It finds the rows whose publish date or change date falls inside the
+A registration with `publishesAt()` is still an observer, and now it is a source as well.
+As an observer it waits for the date: a row whose date is still ahead is not submitted on
+save. It finds the rows whose publish date or change date falls inside the
 window and is not in the future, so a scheduled row is only returned once its date has
 passed. Each page is dated with the later of the two dates that fall inside the window.
 

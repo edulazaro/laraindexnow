@@ -29,7 +29,21 @@ class KeyCommand extends Command
             $this->warn("Host [{$host}] already has a key configured: {$existing}");
             $this->newLine();
 
-            if (! $this->confirm('Generate a new one anyway?', false)) {
+            $interactive = $this->input->isInteractive();
+
+            if (! $interactive) {
+                $this->line('  There is no terminal to confirm a new one, so the configured key stays.');
+                $this->newLine();
+            }
+
+            if (! $interactive || ! $this->confirm('Generate a new one anyway?', false)) {
+                if ($this->option('file')) {
+                    $this->writeKeyFile($existing);
+                } else {
+                    $this->line('  Pass <fg=cyan>--file</> to write the configured key to public/.');
+                    $this->newLine();
+                }
+
                 return self::SUCCESS;
             }
         }

@@ -71,6 +71,49 @@ class DueCommandTest extends DueTestCase
         $fake->assertSubmitted('https://example.com/blog/launch');
     }
 
+    public function test_a_post_whose_date_has_not_come_is_not_submitted_on_save(): void
+    {
+        $fake = IndexNow::fake();
+
+        IndexNow::track(ScheduledPost::class)
+            ->url(fn (ScheduledPost $post) => $post->url())
+            ->when('status', 'published')
+            ->publishesAt('published_at');
+
+        $later = ScheduledPost::create(['slug' => 'later', 'status' => 'published', 'published_at' => '2026-12-02 18:00:00']);
+        ScheduledPost::create(['slug' => 'undated', 'status' => 'published']);
+
+        $fake->assertNothingSubmitted();
+
+        // Moving the date into the past by hand is entering the index.
+        $later->update(['published_at' => '2026-12-02 11:00:00']);
+
+        $fake->assertSubmittedCount(1);
+        $fake->assertSubmitted('https://example.com/blog/later');
+    }
+
+    public function test_sync_leaves_out_posts_whose_date_has_not_come(): void
+    {
+        $fake = IndexNow::fake();
+
+        IndexNow::track(ScheduledPost::class)
+            ->url(fn (ScheduledPost $post) => $post->url())
+            ->when('status', 'published')
+            ->publishesAt('published_at');
+
+        IndexNow::withoutSubmissions(function () {
+            ScheduledPost::create(['slug' => 'live', 'status' => 'published', 'published_at' => '2026-11-20 09:00:00']);
+            ScheduledPost::create(['slug' => 'later', 'status' => 'published', 'published_at' => '2026-12-02 18:00:00']);
+            ScheduledPost::create(['slug' => 'undated', 'status' => 'published']);
+        });
+
+        $this->artisan('indexnow:sync ScheduledPost')->assertSuccessful();
+
+        $fake->assertSubmitted('https://example.com/blog/live');
+        $fake->assertNotSubmitted('https://example.com/blog/later');
+        $fake->assertNotSubmitted('https://example.com/blog/undated');
+    }
+
     public function test_an_edit_made_through_the_query_builder_is_announced(): void
     {
         $fake = IndexNow::fake();
